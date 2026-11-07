@@ -33,6 +33,18 @@ Keterbatasan: data fundamental Yahoo untuk IDX kadang tidak lengkap atau terting
 
 Parameter ada di `lib/analysis.js` (`CFG`). `MACD_SOURCE=line npm start` untuk memakai garis MACD (default histogram).
 
+## Tab tambahan
+Di bawah header ada menu tab. **Market Monitor** adalah dashboard utama (screener divergence + chart); di sebelah kanan menu ada IHSG dan jumlah saham naik/turun. Tab lainnya:
+- **Benjamin Graham**: daftar emiten dengan Graham Number (√(22,5 × EPS × BVPS)), margin of safety, nilai intrinsik dengan rumus pertumbuhan (EPS × (8,5 + 2g) × 4,4 / Y), PER, PBV, dan 8 kriteria defensif Graham. Filter MoS, jumlah kriteria, kategori harga, dan imbal hasil obligasi (Y). Kalkulator di samping bisa diisi manual atau dimuat dari emiten.
+- **PBV Band**: PBV historis satu emiten dengan rata-rata dan band ±1σ/±2σ, plus mode "Harga & band" (harga dibandingkan BVPS × PBV band). Menampilkan z-score, persentil, dan harga pada tiap band. BVPS dari ekuitas / jumlah saham tiap laporan (Yahoo menyediakan ±4 tahun), berlaku 45 hari setelah tanggal laporan; emiten pelapor USD dikonversi dengan kurs USDIDR.
+- **Averaging Down**: kalkulator rata-rata baru, harga impas termasuk biaya beli/jual (default 0,15% dan 0,25%), rencana beli bertahap (bisa diisi dari level support), dan solver "berapa lot agar rata-rata jadi X".
+- **Dividend Yield**: ranking yield, DPS, payout, rata-rata yield 5 tahun, ex-date, dan penilaian keamanan dividen; detail per emiten berisi dividen per tahun, CAGR, dan pembayaran terakhir (riwayat 10 tahun dari Yahoo).
+- **Money Flow**: proksi aliran dana dari harga & volume (CMF 20, OBV, MFI, rasio volume naik/turun) dengan status akumulasi/distribusi, termasuk yang "tersembunyi" (harga berlawanan dengan aliran dana). **Bukan data broker**: Yahoo Finance tidak menyediakan broker summary (net buy/sell per kode broker) ataupun foreign flow.
+- **Technical**: rating gabungan (Strong Buy … Strong Sell) dari 9 osilator dan 12 moving average untuk semua emiten, plus rincian per emiten (indikator, gauge, dan pivot point Classic/Fibonacci/Camarilla). Mengikuti timeframe di header.
+- **Glosarium**: 50+ istilah (valuasi, dividen, teknikal, aliran dana, pasar IDX, status di aplikasi ini).
+
+Sumber data semuanya Yahoo Finance (tertunda, kadang tidak lengkap untuk emiten IDX). Tab berbasis fundamental (Graham, Dividend) memuat data fundamental seluruh emiten di background; di Vercel pertama kali dibuka bisa perlu ±15 detik.
+
 ## Mengatur ukuran panel
 Pemisah tipis di antara chart dan screener bisa diseret ke atas/bawah untuk memperbesar atau memperkecil screener (chart menyesuaikan). Klik dua kali untuk reset, atau fokuskan pemisah lalu pakai panah atas/bawah. Ukuran tersimpan di browser (di layar kecil/mobile pemisah disembunyikan).
 

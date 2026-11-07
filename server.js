@@ -4,10 +4,13 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { fetchCandles, NotFound, TF } = require('./lib/yahoo');
+const { fetchCandles, fetchSeries, fetchDividends, NotFound, TF } = require('./lib/yahoo');
 const { analyze, perf, CFG } = require('./lib/analysis');
 const universe = require('./lib/universe');
-const { fetchFundamentals } = require('./lib/fundamentals');
+const { fetchFundamentals, fetchTimeseries } = require('./lib/fundamentals');
+const { technical } = require('./lib/technical');
+const { flowDetail } = require('./lib/flow');
+const { buildPbv } = require('./lib/pbv');
 const { valuate } = require('./lib/valuation');
 const { buildPlan } = require('./lib/plan');
 const ai = require('./lib/ai');
@@ -132,7 +135,7 @@ const FUND_TTL = 24 * 3600e3;
 const fund = {};           // code -> data fundamental ternormalisasi
 const fundScan = { running: false, done: 0, total: 0 };
 const fundFile = path.join(DATA_DIR, 'fundamentals.json');
-const fundFresh = (f) => f && Date.now() - f.at < FUND_TTL;
+const fundFresh = (f) => f && f.v === 2 && Date.now() - f.at < FUND_TTL; // v2 = skema dengan data dividen
 
 async function getFund(code) {
   if (fundFresh(fund[code])) return fund[code];
@@ -149,7 +152,7 @@ async function scanFundamentals(budgetMs = Infinity) {
   const worker = async () => {
     while (idx < todo.length && Date.now() < deadline) {
       const code = todo[idx++];
-      try { fund[code] = await fetchFundamentals(code); } catch {}
+      try { fund[code] = await fetchFundamentals(code); } catch { fund[code] = { code, none: true, v: 2, at: Date.now() - FUND_TTL + 600e3 }; } // coba lagi 10 menit kemudian
       fundScan.done++;
     }
   };
@@ -241,6 +244,7 @@ function screenerPayload(tf) {
       code, name: e.name, price: l.price, chg: l.chg, chgPct: l.chgPct, vol: l.vol, avgVal: l.avgVal,
       sup: l.sup, res: l.res, divs: activeDivs(e.a), trig: e.a.trig,
       setup: compactSetup(e.a.setup), fv: e.a.setup ? quickVal(code, l.price) : null,
+      tr: e.a.tech || null, mf: e.a.flow || null,
     });
   }
   const s = scans[tf];
@@ -305,6 +309,84 @@ function aiPayload(an) {
   };
 }
 
+// ---------- tab tambahan: pasar, fundamental, dividen, PBV band, teknikal, aliran dana ----------
+const memo = new Map();
+async function cached(key, ttlMs, fn) {
+  const h = memo.get(key);
+  if (h && Date.now() - h.at < ttlMs) return h.v;
+  const v = await fn();
+  memo.set(key, { at: Date.now(), v });
+  return v;
+}
+async function entryFor(code, tf) {
+  let e = store[tf].get(code);
+  if (!isFresh(e, tf)) { const f = await refreshOne(tf, code); if (f) e = f; }
+  return e || null;
+}
+
+async function marketPayload() {
+  const idx = await cached('ihsg', 45e3, async () => {
+    const r = await fetchSeries('^JKSE', '5d', '1d');
+    const m = r.meta || {}, n = r.c.c.length;
+    const price = m.regularMarketPrice ?? r.c.c[n - 1], prev = m.chartPreviousClose ?? r.c.c[n - 2];
+    return { price, prev, chg: price - prev, chgPct: prev ? ((price - prev) / prev) * 100 : 0 };
+  }).catch(() => null);
+  let adv = 0, dec = 0, unc = 0;
+  const movers = [];
+  for (const [code, e] of store['1d']) {
+    const l = e.last;
+    if (!l) continue;
+    if (l.chgPct > 0) adv++; else if (l.chgPct < 0) dec++; else unc++;
+    if (l.avgVal >= 5e8) movers.push({ code, price: l.price, chgPct: l.chgPct });
+  }
+  movers.sort((a, b) => b.chgPct - a.chgPct);
+  return { idx, breadth: { adv, dec, unc }, gainers: movers.slice(0, 5), losers: movers.slice(-5).reverse(), marketOpen: marketOpen() };
+}
+
+function fundamentalsPayload() {
+  const rows = [];
+  let stale = 0;
+  for (const [code, e] of store['1d']) {
+    const f = fund[code];
+    if (!fundFresh(f)) stale++;
+    if (!f || f.none) continue;
+    rows.push({
+      code, name: e.name, price: e.last.price, chgPct: e.last.chgPct, avgVal: e.last.avgVal, sector: f.sector, bank: f.isBank, fin: f.isFinancial, foreign: f.foreign,
+      eps: f.eps, feps: f.feps, bvps: f.bvps, roe: f.roe, npm: f.npm, der: f.der, cr: f.curRatio, fcf: f.fcfPositive, cagr: f.niCagr, fg: f.fwdG, revg: f.revG,
+      divYield: f.divYield, divRate: f.divRate, payout: f.payout, avg5: f.avg5Yield, trail: f.trailYield, exDiv: f.exDiv, lastDiv: f.lastDivValue, lastDivDate: f.lastDivDate, mcap: f.mcap,
+    });
+  }
+  return { asOf: Date.now(), total: store['1d'].size, loaded: rows.length, pending: stale > 0, rows };
+}
+
+async function dividendsPayload(code) {
+  const hist = await cached('div:' + code, 12 * 3600e3, () => fetchDividends(code, '10y'));
+  const f = fund[code] || null, e = store['1d'].get(code);
+  const price = e?.last.price ?? f?.price ?? null;
+  const byYear = {};
+  for (const d of hist) { const y = d.date.slice(0, 4); byYear[y] = (byYear[y] || 0) + d.amount; }
+  const years = Object.entries(byYear).map(([y, total]) => ({ y: +y, total })).sort((a, b) => a.y - b.y);
+  const yearNow = new Date().getFullYear();
+  const startYear = new Date(Date.now() - 10 * 365.25 * 86400e3).getFullYear(); // tahun pertama dalam rentang data biasanya parsial
+  const complete = years.filter((x) => x.y < yearNow && x.y > startYear);
+  const cutoff = new Date(Date.now() - 365 * 86400e3).toISOString().slice(0, 10);
+  const ttm = hist.filter((d) => d.date >= cutoff).reduce((s, d) => s + d.amount, 0);
+  const cagr = complete.length >= 3 && complete[0].total > 0 ? Math.pow(complete[complete.length - 1].total / complete[0].total, 1 / (complete.length - 1)) - 1 : null;
+  return { code, name: e?.name || code, price, history: hist.slice(-20), years, partialYears: [startYear, yearNow], ttm, yieldTtm: price ? ttm / price : null, cagr, exDiv: f?.exDiv ?? null, avg5Yield: f?.avg5Yield ?? null, payout: f?.payout ?? null };
+}
+
+async function pbvPayload(code) {
+  const f = await getFund(code);
+  if (!f || f.none) return { ok: false, reason: 'Data fundamental emiten ini tidak tersedia di Yahoo Finance.' };
+  const [wk, ts] = await Promise.all([
+    cached('wk:' + code, 6 * 3600e3, async () => (await fetchSeries(code, '5y', '1wk')).c),
+    cached('ts:' + code, 24 * 3600e3, () => fetchTimeseries(code)),
+  ]);
+  const fx = f.foreign ? await cached('fx', 12 * 3600e3, async () => (await fetchSeries('USDIDR=X', '6y', '1wk')).c) : null;
+  const price = store['1d'].get(code)?.last.price ?? wk.c[wk.c.length - 1];
+  return { code, name: store['1d'].get(code)?.name || code, sector: f.sector, currency: f.currency, price, ...buildPbv({ weekly: wk, ts, foreign: f.foreign, fx, price }) };
+}
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 function sendJson(req, res, status, obj) {
@@ -345,6 +427,31 @@ const handler = async (req, res) => {
         return sendJson(req, res, 200, { ok: true, ...out });
       } catch (e) {
         return sendJson(req, res, 200, { ok: false, code: e.code || 'error', error: e.message });
+      }
+    }
+    if (p === '/api/market') return sendJson(req, res, 200, await marketPayload());
+    if (p === '/api/fundamentals') {
+      if (SERVERLESS) await advance('1d'); else ensure('1d');
+      return sendJson(req, res, 200, fundamentalsPayload());
+    }
+    const sub = p.match(/^\/api\/(dividends|pbv|technical|flow)\/([A-Za-z0-9.]+)$/);
+    if (sub) {
+      const code = sub[2].toUpperCase().replace(/\.JK$/, '');
+      const tf = TF[u.searchParams.get('tf')] ? u.searchParams.get('tf') : '1d';
+      if (!/^[A-Z0-9]{2,6}$/.test(code)) return sendJson(req, res, 400, { error: 'kode tidak valid' });
+      try {
+        if (sub[1] === 'dividends') return sendJson(req, res, 200, await dividendsPayload(code));
+        if (sub[1] === 'pbv') return sendJson(req, res, 200, await pbvPayload(code));
+        wanted[tf] = Date.now();
+        const e = await entryFor(code, tf);
+        if (!e) return sendJson(req, res, 404, { error: `Data ${code} tidak ditemukan` });
+        if (sub[1] === 'technical') {
+          const t = technical(e.c, !marketOpen());
+          return t ? sendJson(req, res, 200, { code, tf, name: e.name, final: !marketOpen(), last: e.last, ...t }) : sendJson(req, res, 422, { error: 'Data terlalu pendek untuk analisis teknikal' });
+        }
+        return sendJson(req, res, 200, { code, tf, name: e.name, t: e.c.t, close: e.c.c, ...flowDetail(e.c) });
+      } catch (err) {
+        return sendJson(req, res, err instanceof NotFound ? 404 : 502, { error: err instanceof NotFound ? `Data ${code} tidak ditemukan` : 'Gagal mengambil data dari Yahoo Finance: ' + err.message });
       }
     }
     if (p.startsWith('/api/stock/')) {
