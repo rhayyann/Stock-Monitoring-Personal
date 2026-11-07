@@ -40,6 +40,8 @@
       return { ...r, gn, g, iv, pe, pb, checks, passed: app.filter((c) => c[1]).length, applicable: app.length, mos: gn ? (gn - r.price) / gn : null, mosIv: iv ? (iv - r.price) / iv : null };
     }
 
+    V.grahamCalc = calc;
+
     function view() {
       if (!data) return [];
       const q = S.q.toLowerCase();

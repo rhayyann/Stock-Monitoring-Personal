@@ -64,6 +64,7 @@
       const ys = years.slice(-10), max = Math.max(...ys.map((y) => y.total), 1);
       return `<div class="bars">${ys.map((y) => `<div class="bar ${partial.includes(y.y) ? 'part' : ''}" title="${y.y}: ${nf2.format(y.total)}${partial.includes(y.y) ? ' (parsial)' : ''}"><em>${y.total >= 100 ? nf0.format(y.total) : nf1.format(y.total)}</em><i style="height:${Math.max(2, (y.total / max) * 92)}px"></i><span>${String(y.y).slice(2)}</span></div>`).join('')}</div>`;
     }
+    V.divBars = bars; V.divEnrich = enrich;
     function side() {
       const el = $('#dvSide'); if (!el) return;
       if (!S.sel) { el.innerHTML = '<div class="msg">Klik emiten di tabel untuk melihat riwayat dividennya.</div>'; return; }
@@ -257,7 +258,9 @@
         <g transform="rotate(${ang} 110 100)"><path d="M110 100 L106 94 L110 34 L114 94 Z" style="fill:${col}"/></g><circle cx="110" cy="100" r="6" style="fill:var(--card);stroke:${col}" stroke-width="2"/>
         <text x="12" y="118" style="fill:var(--mut2)" font-size="9">SELL</text><text x="208" y="118" text-anchor="end" style="fill:var(--mut2)" font-size="9">BUY</text><text x="110" y="120" text-anchor="middle" font-size="13" font-weight="600" style="fill:${col}">${lab}</text></svg>`;
     }
+    V.gauge = gauge;
     const sigRow = (it) => `<tr><td>${esc(it.name)}</td><td>${it.value == null ? '—' : it.value >= 100 ? nf0.format(it.value) : nf2.format(it.value)}</td><td style="width:64px"><span class="sigb ${it.signal}">${it.signal === 'buy' ? 'Buy' : it.signal === 'sell' ? 'Sell' : 'Neutral'}</span></td></tr>`;
+    V.sigRow = sigRow;
     function pivots() {
       const p = det.pivots; if (!p) return '<div class="msg" style="padding:12px">Data pivot tidak tersedia.</div>';
       const t = p[S.piv], keys = Object.keys(t);
@@ -314,5 +317,4 @@
     };
   })();
 
-  V.start();
 })();

@@ -33,6 +33,11 @@ Keterbatasan: data fundamental Yahoo untuk IDX kadang tidak lengkap atau terting
 
 Parameter ada di `lib/analysis.js` (`CFG`). `MACD_SOURCE=line npm start` untuk memakai garis MACD (default histogram).
 
+## Stock Monitor & indikator di panel Analisis/Sinyal
+- **Stock Monitor** (tab kedua): harga + semua indikator dalam satu layar. Chart harga dengan overlay yang bisa dinyalakan (support/resistance, Graham Number & nilai intrinsik, PBV band rata-rata/±1σ, rencana entry, EMA 20/50), deretan chip ringkasan (rencana, valuasi, Graham MoS, yield, PBV z-score, rating teknikal, money flow, broker), lalu kartu Benjamin Graham, PBV Band, Dividen, Technical, Money Flow, dan Broker Summary.
+- Di Market Monitor, panel **Analisis** kini juga memuat Benjamin Graham, PBV Band, dan Dividen; panel **Sinyal** memuat Technical, Money Flow, dan Broker Summary (bagian bisa dilipat, pilihan dibuat tersimpan).
+- **Broker Summary memakai data yang Anda impor.** Yahoo Finance tidak menyediakan broker summary, dan situs bursa dilindungi tantangan anti-bot sehingga tidak bisa diambil otomatis. Tempel tabel dari aplikasi sekuritas (mis. Stockbit/RTI/IPOT) dengan satu broker per baris: `KODE  beli_lot  jual_lot` atau `KODE  beli_lot  beli_nilai  jual_lot  jual_nilai` (pemisah tab, titik koma, atau spasi ganda; baris judul dilewati). Dashboard menghitung net per broker, konsentrasi top-3, dan status akumulasi/distribusi terpusat. Data disimpan di browser Anda (localStorage) per emiten, tidak dikirim ke server.
+
 ## Tab tambahan
 Di bawah header ada menu tab. **Market Monitor** adalah dashboard utama (screener divergence + chart); di sebelah kanan menu ada IHSG dan jumlah saham naik/turun. Tab lainnya:
 - **Benjamin Graham**: daftar emiten dengan Graham Number (√(22,5 × EPS × BVPS)), margin of safety, nilai intrinsik dengan rumus pertumbuhan (EPS × (8,5 + 2g) × 4,4 / Y), PER, PBV, dan 8 kriteria defensif Graham. Filter MoS, jumlah kriteria, kategori harga, dan imbal hasil obligasi (Y). Kalkulator di samping bisa diisi manual atau dimuat dari emiten.

@@ -359,3 +359,31 @@ body.resizing * { cursor: row-resize !important; }
 
 .mkt-strip .mvgrp { display: inline-flex; align-items: center; gap: 12px; }
 @media (max-width: 1700px) { .mkt-strip .mvgrp { display: none; } }
+
+/* ---------- modul bersama: panel Analisis/Sinyal + Stock Monitor ---------- */
+.modwrap { margin-top: 18px; }
+details.mod { border-top: 1px solid var(--line); padding: 4px 0; }
+details.mod > summary { cursor: pointer; list-style: none; padding: 8px 0; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--mut); user-select: none; display: flex; align-items: center; gap: 6px; }
+details.mod > summary::-webkit-details-marker { display: none; }
+details.mod > summary::before { content: "▸"; font-size: 10px; transition: transform .15s; } details.mod[open] > summary::before { transform: rotate(90deg); }
+details.mod > .modbody { padding: 2px 0 12px; }
+.msg-sm { padding: 10px 2px; color: var(--mut); font-size: 12px; line-height: 1.5; }
+.spark { width: 100%; display: block; margin: 8px 0 2px; } .spark * { vector-effect: non-scaling-stroke; }
+.twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+.hbar { display: grid; grid-template-columns: 26px 1fr auto; align-items: center; gap: 4px 8px; padding: 3px 0; font-size: 12px; }
+.hbar .bk { font-weight: 700; } .hbar .bt { height: 9px; background: var(--card2); border-radius: 5px; overflow: hidden; } .hbar .bt i { display: block; height: 100%; border-radius: 5px; }
+.hbar .bt i.bu { background: var(--up); } .hbar .bt i.se { background: var(--dn); } .hbar .bn { font-weight: 600; min-width: 56px; text-align: right; } .hbar small { grid-column: 2 / 4; font-size: 10.5px; margin-top: -2px; }
+.brk textarea { width: 100%; background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; color: var(--tx); font: 12px/1.45 ui-monospace, Consolas, monospace; margin-bottom: 8px; resize: vertical; }
+.brk summary { padding: 4px 0; }
+.mchip { font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--card2); color: var(--mut); white-space: nowrap; }
+.mchip.good { background: color-mix(in srgb, var(--up) 16%, transparent); color: var(--up); } .mchip.bad { background: color-mix(in srgb, var(--dn) 16%, transparent); color: var(--dn); } .mchip.neutral { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.mon { display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+.mon-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; }
+.mon-sym { display: flex; gap: 8px; align-items: center; } .mon-sym input { background: var(--card2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; width: 140px; color: var(--tx); font-size: 13px; outline: 0; }
+.mon-title { font-size: 13px; flex: 1; min-width: 240px; } .mon-chips { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
+.mon-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; }
+.mon-chart { padding: 10px 0 0; display: flex; flex-direction: column; } .mon-ctl { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 12px 8px; }
+.mon-plan { padding: 14px; max-height: 560px; overflow-y: auto; }
+.mon-mods { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.mod-card { padding: 14px; } .mod-card > h3 { margin-bottom: 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+@media (max-width: 1100px) { .mon-grid { grid-template-columns: 1fr; } .mon-plan { max-height: none; } }
