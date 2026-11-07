@@ -361,7 +361,8 @@ function fundamentalsPayload() {
 
 async function dividendsPayload(code) {
   const hist = await cached('div:' + code, 12 * 3600e3, () => fetchDividends(code, '10y'));
-  const f = fund[code] || null, e = store['1d'].get(code);
+  const f = fund[code] || null;
+  const e = store['1d'].get(code) || (await entryFor(code, '1d').catch(() => null)); // instance serverless baru belum punya harga di memori
   const price = e?.last.price ?? f?.price ?? null;
   const byYear = {};
   for (const d of hist) { const y = d.date.slice(0, 4); byYear[y] = (byYear[y] || 0) + d.amount; }
