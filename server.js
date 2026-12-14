@@ -376,22 +376,6 @@ async function dividendsPayload(code) {
   return { code, name: e?.name || code, price, history: hist.slice(-20), years, partialYears: [startYear, yearNow], ttm, yieldTtm: price ? ttm / price : null, cagr, exDiv: f?.exDiv ?? null, avg5Yield: f?.avg5Yield ?? null, payout: f?.payout ?? null };
 }
 
-// Profil fundamental satu emiten (dipakai panel Analisis/Sinyal dan halaman Stock Monitor)
-async function profilePayload(code) {
-  const f = await getFund(code);
-  const e = store['1d'].get(code) || (await entryFor(code, '1d').catch(() => null));
-  if (!f || f.none) return { code, error: 'Data fundamental emiten ini tidak tersedia di Yahoo Finance.' };
-  const price = e?.last.price ?? f.price ?? null;
-  return {
-    code, name: e?.name || code, price, at: f.at,
-    fd: {
-      price, sector: f.sector, industry: f.industry, bank: f.isBank, fin: f.isFinancial, foreign: f.foreign, currency: f.currency,
-      eps: f.eps, feps: f.feps, bvps: f.bvps, roe: f.roe, npm: f.npm, der: f.der, cr: f.curRatio, fcf: f.fcfPositive, cagr: f.niCagr, fg: f.fwdG, revg: f.revG,
-      divYield: f.divYield, divRate: f.divRate, payout: f.payout, avg5: f.avg5Yield, trail: f.trailYield, exDiv: f.exDiv, lastDiv: f.lastDivValue, lastDivDate: f.lastDivDate, mcap: f.mcap,
-    },
-  };
-}
-
 async function pbvPayload(code) {
   const f = await getFund(code);
   if (!f || f.none) return { ok: false, reason: 'Data fundamental emiten ini tidak tersedia di Yahoo Finance.' };
@@ -451,7 +435,7 @@ const handler = async (req, res) => {
       if (SERVERLESS) await advance('1d'); else ensure('1d');
       return sendJson(req, res, 200, fundamentalsPayload());
     }
-    const sub = p.match(/^\/api\/(dividends|pbv|technical|flow|profile)\/([A-Za-z0-9.]+)$/);
+    const sub = p.match(/^\/api\/(dividends|pbv|technical|flow)\/([A-Za-z0-9.]+)$/);
     if (sub) {
       const code = sub[2].toUpperCase().replace(/\.JK$/, '');
       const tf = TF[u.searchParams.get('tf')] ? u.searchParams.get('tf') : '1d';
@@ -459,7 +443,6 @@ const handler = async (req, res) => {
       try {
         if (sub[1] === 'dividends') return sendJson(req, res, 200, await dividendsPayload(code));
         if (sub[1] === 'pbv') return sendJson(req, res, 200, await pbvPayload(code));
-        if (sub[1] === 'profile') return sendJson(req, res, 200, await profilePayload(code));
         wanted[tf] = Date.now();
         const e = await entryFor(code, tf);
         if (!e) return sendJson(req, res, 404, { error: `Data ${code} tidak ditemukan` });
