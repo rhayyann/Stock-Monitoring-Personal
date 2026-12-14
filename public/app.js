@@ -14,7 +14,7 @@ readPalette();
 const nf0 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fPrice = (v) => (v == null ? '—' : Math.abs(v) >= 200 ? nf0.format(Math.round(v)) : nf2.format(v));
+const fPrice = (v) => (v == null ? '—' : M.priceFmt(v));
 const fPct = (v, d = 2) => (v == null ? '—' : (v > 0 ? '+' : '') + (d === 1 ? nf1 : nf2).format(v) + '%');
 const cls = (v) => (v > 0 ? 'up' : v < 0 ? 'dn' : 'mut');
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -30,15 +30,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 const shortName = (n) => String(n || '').replace(/^PT\.?\s*/i, '').replace(/\s*Tbk\.?$/i, '');
 
-const CATS = [
-  { id: 'all', label: 'Semua', min: 0, max: Infinity },
-  { id: 'c1', label: '< 500', min: 0, max: 500 },
-  { id: 'c2', label: '500 – 1.000', min: 500, max: 1000 },
-  { id: 'c3', label: '1.000 – 1.500', min: 1000, max: 1500 },
-  { id: 'c4', label: '1.500 – 2.000', min: 1500, max: 2000 },
-  { id: 'c5', label: '2.000 – 3.000', min: 2000, max: 3000 },
-  { id: 'c6', label: '> 3.000', min: 3000, max: Infinity },
-];
+const CATS = M.cats; // kategori harga sesuai pasar (lihat market.js)
 const RANGES = {
   '15m': [['1D', 1], ['3D', 3], ['1W', 7], ['ALL', 0]],
   '1h': [['1W', 7], ['2W', 14], ['1M', 30], ['ALL', 0]],
@@ -49,7 +41,7 @@ const DEF_RANGE = { '15m': '3D', '1h': '1M', '1d': '6M', '1wk': '3Y' };
 
 // ---------- state ----------
 const state = {
-  tf: '1d', code: 'BBCA', cat: 'all', sig: 'all', ind: 'all', hidden: '0', liq: '100000000', only: true, rtab: 'an',
+  tf: '1d', code: M.defaultCode, cat: 'all', sig: 'all', ind: 'all', hidden: '0', liq: M.liqDefault, only: true, rtab: 'an',
   sort: { key: 'score', dir: -1 }, range: { ...DEF_RANGE }, showDiv: true, showSR: true, type: 'candle', mode: 'all', st: 'soon',
   ov: {
     ma1: { on: false, type: 'EMA', n: 20 }, ma2: { on: false, type: 'EMA', n: 50 }, ma3: { on: false, type: 'SMA', n: 200 },
@@ -57,14 +49,14 @@ const state = {
     vol: { on: true }, macd: { on: true }, stoch: { on: true }, rsi: { on: false, n: 14 },
   },
 };
-try { Object.assign(state, JSON.parse(localStorage.getItem('idxdiv2') || '{}')); } catch {}
+try { Object.assign(state, JSON.parse(localStorage.getItem('idxdiv2' + M.sk) || '{}')); } catch {}
 if (!RANGES[state.tf]) state.tf = '1d';
 state.range = { ...DEF_RANGE, ...state.range };
-{ const def = { ...state.ov }; try { const sv = JSON.parse(localStorage.getItem('idxdiv2') || '{}').ov || {}; for (const k of Object.keys(def)) def[k] = { ...def[k], ...(sv[k] || {}) }; } catch {} state.ov = def; }
+{ const def = { ...state.ov }; try { const sv = JSON.parse(localStorage.getItem('idxdiv2' + M.sk) || '{}').ov || {}; for (const k of Object.keys(def)) def[k] = { ...def[k], ...(sv[k] || {}) }; } catch {} state.ov = def; }
 if (!['candle', 'line', 'area'].includes(state.type)) state.type = 'candle';
-try { if (JSON.parse(localStorage.getItem('idxdiv2') || '{}').stv !== 2) state.st = 'soon'; } catch {}
+try { if (JSON.parse(localStorage.getItem('idxdiv2' + M.sk) || '{}').stv !== 2) state.st = 'soon'; } catch {}
 Object.assign(state, { data: null, view: [], stock: null, analysis: null, anError: '', ai: {}, aiLoading: false });
-const save = () => { try { const { tf, code, cat, sig, ind, hidden, liq, only, rtab, sort, range, showDiv, showSR, type, ov, mode, st } = state; localStorage.setItem('idxdiv2', JSON.stringify({ tf, code, cat, sig, ind, hidden, liq, only, rtab, sort, range, showDiv, showSR, type, ov, mode, st, stv: 2 })); } catch {} };
+const save = () => { try { const { tf, code, cat, sig, ind, hidden, liq, only, rtab, sort, range, showDiv, showSR, type, ov, mode, st } = state; localStorage.setItem('idxdiv2' + M.sk, JSON.stringify({ tf, code, cat, sig, ind, hidden, liq, only, rtab, sort, range, showDiv, showSR, type, ov, mode, st, stv: 2 })); } catch {} };
 
 // ---------- chart ----------
 const chartEl = $('#chart');
@@ -78,7 +70,7 @@ const chart = LW.createChart(chartEl, {
   rightPriceScale: { borderColor: COL.line, scaleMargins: { top: 0.08, bottom: 0.08 } },
   timeScale: { borderColor: COL.line, rightOffset: 6, timeVisible: false, secondsVisible: false },
   crosshair: { mode: LW.CrosshairMode.Normal, ...themeCross() },
-  localization: { priceFormatter: (p) => (Math.abs(p) >= 200 ? nf0.format(p) : p.toFixed(2)) },
+  localization: { priceFormatter: (p) => (M.id === 'us' || Math.abs(p) < 200 ? p.toFixed(2) : nf0.format(p)) },
 });
 const S = {};                 // S.main (candle/line/area), S.vol
 let dyn = [], priceLines = [], markersApi = null, cur = null;
@@ -350,6 +342,7 @@ indPanel.addEventListener('change', (e) => {
 // ---------- alat gambar ----------
 const dDel = $('#dDel'), dColor = $('#dColor');
 const drawings = createDrawings({
+  ns: M.sk,
   wrap: wrapEl, chart, getMain: () => S.main, getCandles: () => cur?.candles, getPriceH: priceH, fmt: fPrice,
   onTool: (t) => document.querySelectorAll('#dtools [data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t)),
   onSelect: (d) => { dDel.disabled = !d; if (d) dColor.value = d.color; },
@@ -796,7 +789,7 @@ $('#prevBtn').addEventListener('click', () => step(-1));
 $('#nextBtn').addEventListener('click', () => step(1));
 const symInput = $('#symInput');
 symInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { selectStock(symInput.value.trim()); symInput.blur(); } });
-symInput.addEventListener('change', () => { const v = symInput.value.trim(); if (v.length >= 3) selectStock(v); });
+symInput.addEventListener('change', () => { const v = symInput.value.trim(); if (v.length >= M.minTyped) selectStock(v); });
 document.addEventListener('keydown', (e) => {
   if (e.target.matches?.('input, select, textarea')) return;
   if (e.key === 'ArrowDown') { e.preventDefault(); step(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
@@ -805,6 +798,7 @@ document.addEventListener('keydown', (e) => {
 
 function syncControls() {
   document.querySelectorAll('#tfSeg button').forEach((b) => b.classList.toggle('on', b.dataset.tf === state.tf));
+  $('#fLiq').innerHTML = M.liqOptions('/hari');
   $('#fInd').value = state.ind; $('#fHidden').value = state.hidden; $('#fLiq').value = state.liq; $('#fOnly').checked = state.only;
   $('#tgDiv').classList.toggle('on', state.showDiv); $('#tgSR').classList.toggle('on', state.showSR);
 }

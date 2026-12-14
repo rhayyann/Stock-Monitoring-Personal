@@ -2,7 +2,7 @@
 (function () {
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const x2 = (v) => (v == null || !isFinite(v) ? '—' : nf2.format(v) + '×');
-  const rp = (v) => (v == null || !isFinite(v) ? '—' : (v < 0 ? '-' : '') + 'Rp' + nf0.format(Math.abs(Math.round(v))));
+  const rp = (v) => (v == null || !isFinite(v) ? '—' : M.money(v));
   const pctTxt = (v, d = 1) => (v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + (d === 1 ? nf1 : nf2).format(v * 100) + '%');
   const mosBadge = (m) => (m == null ? '<span class="mut">—</span>' : `<span class="badge ${m >= 0.3 ? 'cheap' : m >= 0 ? 'fair' : 'rich'}">${pctTxt(m, 0)}</span>`);
 
@@ -21,7 +21,7 @@
 
   // ======================= BENJAMIN GRAHAM =======================
   V.views.graham = (() => {
-    const S = { cat: 'all', mos: '0', crit: '0', y: 7, q: '', sort: { key: 'mos', dir: -1 }, sel: null };
+    const S = { cat: 'all', mos: M.grahamMos, crit: '0', y: M.grahamY, q: '', sort: { key: 'mos', dir: -1 }, sel: null };
     let data = null;
     const COLS = [['code', 'Emiten', 'l'], ['price', 'Harga'], ['eps', 'EPS'], ['bvps', 'BVPS'], ['gn', 'Graham Number'], ['mos', 'MoS (GN)'], ['iv', 'Nilai intrinsik'], ['mosIv', 'MoS (intrinsik)'], ['pe', 'PER'], ['pb', 'PBV'], ['passed', 'Kriteria']];
 
@@ -43,7 +43,7 @@
     function view() {
       if (!data) return [];
       const q = S.q.toLowerCase();
-      let rows = data.rows.filter((r) => r.avgVal >= 1e8).map((r) => calc(r, S.y));
+      let rows = data.rows.filter((r) => r.avgVal >= M.grahamLiq).map((r) => calc(r, S.y));
       rows = rows.filter((r) => r.gn != null);
       if (S.mos !== 'all') rows = rows.filter((r) => r.mos != null && r.mos * 100 >= +S.mos);
       if (+S.crit) rows = rows.filter((r) => r.passed >= +S.crit);
@@ -97,7 +97,7 @@
 
     return {
       mount(el) {
-        S.y = +S.y || 7;
+        S.y = +S.y || M.grahamY;
         el.innerHTML = `<div class="vgrid">
           <section class="card vmain">
             <div class="vhead"><h3>Benjamin Graham <small id="grCount"></small></h3>
@@ -107,7 +107,7 @@
                 <label>Kriteria ≥ <select id="grCrit"><option value="0">Semua</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option></select></label>
                 <label>Y obligasi <input id="grYf" type="number" step="0.1" min="1" max="20" value="${S.y}">%</label>
               </div></div>
-            <div class="banner" style="margin-top:0"><b>Graham Number</b> = √(22,5 × EPS × BVPS) &nbsp;·&nbsp; <b>Nilai intrinsik</b> = EPS × (8,5 + 2g) × 4,4 / Y. g diambil dari proyeksi/riwayat pertumbuhan laba (dibatasi 0–15%). Hanya emiten dengan EPS &amp; BVPS positif dan likuiditas ≥ Rp100 jt/hari. Data: Yahoo Finance.</div>
+            <div class="banner" style="margin-top:0"><b>Graham Number</b> = √(22,5 × EPS × BVPS) &nbsp;·&nbsp; <b>Nilai intrinsik</b> = EPS × (8,5 + 2g) × 4,4 / Y. g diambil dari proyeksi/riwayat pertumbuhan laba (dibatasi 0–15%). Hanya emiten dengan EPS &amp; BVPS positif dan likuiditas ≥ ${M.grahamLiqText}/hari. Data: Yahoo Finance.</div>
             <div class="tabs vtabs" id="grCats"></div>
             <div class="table-wrap"><table class="vtbl"><thead><tr id="grHead"></tr></thead><tbody id="grBody"></tbody></table></div>
           </section>
@@ -115,11 +115,11 @@
             <h3 style="margin-bottom:12px">Kalkulator Graham</h3>
             <div class="fld"><span>Muat dari emiten</span><div class="row">${V.symInputHtml('grCode', V.sym())}<button class="btn-sm" id="grLoad">Muat</button></div></div>
             <div class="fgrid">
-              <label class="fld"><span>EPS (Rp)</span><input id="grEps" inputmode="decimal"></label>
-              <label class="fld"><span>BVPS (Rp)</span><input id="grBv" inputmode="decimal"></label>
+              <label class="fld"><span>EPS (${M.cur})</span><input id="grEps" inputmode="decimal"></label>
+              <label class="fld"><span>BVPS (${M.cur})</span><input id="grBv" inputmode="decimal"></label>
               <label class="fld"><span>Pertumbuhan g (%/tahun)</span><input id="grG" inputmode="decimal" value="5"></label>
               <label class="fld"><span>Imbal hasil obligasi Y (%)</span><input id="grY" inputmode="decimal" value="${S.y}"></label>
-              <label class="fld"><span>Harga saat ini (Rp)</span><input id="grPrice" inputmode="decimal"></label>
+              <label class="fld"><span>Harga saat ini (${M.cur})</span><input id="grPrice" inputmode="decimal"></label>
               <label class="fld"><span>Margin of safety diinginkan (%)</span><input id="grMt" inputmode="decimal" value="30"></label>
             </div>
             <div id="grOut"></div>
@@ -130,7 +130,7 @@
         on('grQ', 'input', (e) => { S.q = e.target.value; render(); });
         on('grMos', 'change', (e) => { S.mos = e.target.value; render(); });
         on('grCrit', 'change', (e) => { S.crit = e.target.value; render(); });
-        on('grYf', 'change', (e) => { S.y = clamp(+e.target.value || 7, 1, 20); $('#grY').value = S.y; render(); recalc(); });
+        on('grYf', 'change', (e) => { S.y = clamp(+e.target.value || M.grahamY, 1, 20); $('#grY').value = S.y; render(); recalc(); });
         on('grCats', 'click', (e) => { const b = e.target.closest('button'); if (b) { S.cat = b.dataset.c; render(); } });
         on('grHead', 'click', (e) => { const th = e.target.closest('th'); if (!th?.dataset.k) return; const k = th.dataset.k; S.sort = S.sort.key === k ? { key: k, dir: -S.sort.dir } : { key: k, dir: k === 'code' ? 1 : -1 }; render(); });
         on('grBody', 'click', (e) => { const tr = e.target.closest('tr'); if (tr?.dataset.code) { V.setSym(tr.dataset.code); loadCalc(tr.dataset.code); } });
@@ -226,7 +226,7 @@
     const g = (id) => V.num($('#' + id).value);
 
     function planHtml() {
-      return rows.map((r, i) => `<div class="prow"><label class="fld" style="margin:0"><span>Harga beli ${i + 1}</span><input class="pp" data-i="${i}" inputmode="decimal" value="${esc(r.p)}"></label><label class="fld" style="margin:0"><span>Lot</span><input class="pl" data-i="${i}" inputmode="decimal" value="${esc(r.l)}"></label><button class="x" data-i="${i}" title="Hapus">×</button></div>`).join('');
+      return rows.map((r, i) => `<div class="prow"><label class="fld" style="margin:0"><span>Harga beli ${i + 1}</span><input class="pp" data-i="${i}" inputmode="decimal" value="${esc(r.p)}"></label><label class="fld" style="margin:0"><span>Jumlah ${M.unit}</span><input class="pl" data-i="${i}" inputmode="decimal" value="${esc(r.l)}"></label><button class="x" data-i="${i}" title="Hapus">×</button></div>`).join('');
     }
     function chips() {
       $('#avSup').innerHTML = supports.length ? `<div class="note-sm" style="margin:0 0 6px">Klik level untuk menambah rencana beli:</div>` + supports.map((s) => `<button class="btn-sm" data-p="${s.price}" style="margin:0 6px 6px 0">${s.label} ${fPrice(s.price)}</button>`).join('') : '';
@@ -235,28 +235,28 @@
     function calc() {
       const lots0 = g('avLots'), avg0 = g('avAvg'), px = g('avPrice'), bf = (g('avBf') || 0) / 100, sf = (g('avSf') || 0) / 100;
       const out = $('#avOut');
-      if (!(lots0 > 0) || !(avg0 > 0) || !(px > 0)) { out.innerHTML = '<div class="msg">Isi lot yang dimiliki, harga rata-rata, dan harga sekarang untuk melihat hasil.</div>'; return; }
+      if (!(lots0 > 0) || !(avg0 > 0) || !(px > 0)) { out.innerHTML = '<div class="msg">Isi jumlah yang dimiliki, harga rata-rata, dan harga sekarang untuk melihat hasil.</div>'; return; }
       const bep = (a) => (a * (1 + bf)) / (1 - sf);
-      let shares = lots0 * 100, cost = shares * avg0;
+      let shares = lots0 * M.lotSize, cost = shares * avg0;
       const pl0 = shares * px - cost;
       const steps = [];
       for (const r of rows) {
         const p = V.num(r.p), l = V.num(r.l);
         if (!(p > 0) || !(l > 0)) continue;
-        shares += l * 100; cost += l * 100 * p;
+        shares += l * M.lotSize; cost += l * M.lotSize * p;
         const avg = cost / shares;
-        steps.push({ p, l, lots: shares / 100, avg, bep: bep(avg), toBep: bep(avg) / p - 1, add: l * 100 * p });
+        steps.push({ p, l, lots: shares / M.lotSize, avg, bep: bep(avg), toBep: bep(avg) / p - 1, add: l * M.lotSize * p });
       }
       const addTotal = steps.reduce((s, x) => s + x.add, 0);
       const fin = steps.length ? steps[steps.length - 1] : null;
       const kpi = (a, b, c) => `<div class="kpi"><small>${a}</small><b>${b}</b>${c ? `<em>${c}</em>` : ''}</div>`;
       out.innerHTML = `<div class="h5" style="margin-top:0">Posisi saat ini</div>
-        <div class="kpis k3">${kpi('Modal', rp(lots0 * 100 * avg0), nf0.format(lots0) + ' lot')}${kpi('Nilai pasar', rp(lots0 * 100 * px))}${kpi('Untung/rugi', `<span class="${cls(pl0)}">${rp(pl0)}</span>`, `<span class="${cls(pl0)}">${pctTxt(pl0 / (lots0 * 100 * avg0))}</span>`)}</div>
+        <div class="kpis k3">${kpi('Modal', rp(lots0 * M.lotSize * avg0), nf0.format(lots0) + ' ' + M.unit)}${kpi('Nilai pasar', rp(lots0 * M.lotSize * px))}${kpi('Untung/rugi', `<span class="${cls(pl0)}">${rp(pl0)}</span>`, `<span class="${cls(pl0)}">${pctTxt(pl0 / (lots0 * M.lotSize * avg0))}</span>`)}</div>
         <table class="mini-tbl"><tr><td>Harga impas (termasuk biaya beli/jual)</td><td><b>${rp(bep(avg0))}</b></td></tr><tr><td>Kenaikan dari harga sekarang untuk impas</td><td><b>${pctTxt(bep(avg0) / px - 1)}</b></td></tr></table>
         ${steps.length ? `<div class="h5">Setelah rencana beli</div>
-        <div class="kpis k3">${kpi('Rata-rata baru', rp(fin.avg), `turun ${pctTxt(fin.avg / avg0 - 1)} dari ${rp(avg0)}`)}${kpi('Total lot', nf0.format(fin.lots), `+${nf0.format(fin.lots - lots0)} lot`)}${kpi('Modal tambahan', rp(addTotal), `total ${rp(cost)}`)}</div>
+        <div class="kpis k3">${kpi('Rata-rata baru', rp(fin.avg), `turun ${pctTxt(fin.avg / avg0 - 1)} dari ${rp(avg0)}`)}${kpi('Total ' + M.unit, nf0.format(fin.lots), `+${nf0.format(fin.lots - lots0)} ${M.unit}`)}${kpi('Modal tambahan', rp(addTotal), `total ${rp(cost)}`)}</div>
         <table class="mini-tbl"><tr><td>Harga impas baru (termasuk biaya)</td><td><b>${rp(fin.bep)}</b></td></tr><tr><td>Kenaikan dari harga sekarang untuk impas</td><td><b>${pctTxt(fin.bep / px - 1)}</b></td></tr></table>
-        <div class="table-wrap" style="margin-top:10px;border:1px solid var(--line);border-radius:10px"><table><thead><tr><th class="l">Beli di</th><th>Lot</th><th>Total lot</th><th>Rata-rata</th><th>Impas</th></tr></thead><tbody>${steps.map((s) => `<tr><td class="l">${rp(s.p)}<small class="mut" style="display:block;font-size:10.5px">${pctTxt(s.p / px - 1)} dari harga sekarang</small></td><td>${nf0.format(s.l)}</td><td>${nf0.format(s.lots)}</td><td>${rp(s.avg)}</td><td>${rp(s.bep)}</td></tr>`).join('')}</tbody></table></div>`
+        <div class="table-wrap" style="margin-top:10px;border:1px solid var(--line);border-radius:10px"><table><thead><tr><th class="l">Beli di</th><th>${M.unit}</th><th>Total ${M.unit}</th><th>Rata-rata</th><th>Impas</th></tr></thead><tbody>${steps.map((s) => `<tr><td class="l">${rp(s.p)}<small class="mut" style="display:block;font-size:10.5px">${pctTxt(s.p / px - 1)} dari harga sekarang</small></td><td>${nf0.format(s.l)}</td><td>${nf0.format(s.lots)}</td><td>${rp(s.avg)}</td><td>${rp(s.bep)}</td></tr>`).join('')}</tbody></table></div>`
         : '<div class="msg" style="padding:16px">Tambahkan rencana pembelian di sebelah kiri untuk melihat rata-rata barunya.</div>'}
         <p class="note-sm">Averaging down menurunkan titik impas tetapi menambah modal pada saham yang sedang turun. Lakukan hanya bila alasan beli awal masih berlaku (bukan karena sekadar "sudah terlanjur"), tetapkan batas total modal per emiten, dan siapkan level di mana Anda mengakui salah.</p>`;
     }
@@ -266,7 +266,7 @@
       if (!(lots0 > 0 && avg0 > 0 && T > 0 && P > 0)) { el.innerHTML = ''; return; }
       if (!(P < T && T < avg0)) { el.innerHTML = '<span class="dn">Syarat: harga beli &lt; target rata-rata &lt; rata-rata sekarang.</span>'; return; }
       const need = Math.ceil((lots0 * (avg0 - T)) / (T - P));
-      el.innerHTML = `Perlu beli <b>${nf0.format(need)} lot</b> di ${rp(P)} (modal ${rp(need * 100 * P)}) agar rata-rata menjadi ${rp(T)}. Total posisi ${nf0.format(lots0 + need)} lot.`;
+      el.innerHTML = `Perlu beli <b>${nf0.format(need)} ${M.unit}</b> di ${rp(P)} (modal ${rp(need * M.lotSize * P)}) agar rata-rata menjadi ${rp(T)}. Total posisi ${nf0.format(lots0 + need)} ${M.unit}.`;
     }
 
     async function fetchLevels() {
@@ -274,7 +274,7 @@
       $('#avInfo').textContent = 'Mengambil harga & level…';
       try {
         const d = await V.api(`/api/stock/${code}?tf=1d`);
-        last = d.last.price; $('#avPrice').value = last;
+        last = Math.round(d.last.price * 100) / 100; $('#avPrice').value = last;
         supports = d.sr.supports.map((s, i) => ({ label: 'S' + (i + 1), price: Math.round(s.price) }));
         $('#avInfo').innerHTML = `${esc(shortName(d.name))} · harga ${fPrice(last)}${supports.length ? '' : ' · tidak ada support terdekat'}`;
         chips(); calc();
@@ -296,7 +296,7 @@
       $('#avAdd').addEventListener('click', () => { rows.push({ p: '', l: '' }); $('#avPlan').innerHTML = planHtml(); });
       $('#avSuggest').addEventListener('click', () => {
         const lots0 = g('avLots'), px = g('avPrice');
-        if (!(lots0 > 0) || !(px > 0)) { $('#avInfo').textContent = 'Isi lot yang dimiliki dan harga sekarang dulu.'; return; }
+        if (!(lots0 > 0) || !(px > 0)) { $('#avInfo').textContent = 'Isi jumlah yang dimiliki dan harga sekarang dulu.'; return; }
         const lv = supports.length ? supports.slice(0, 2).map((s) => s.price) : [Math.round(px * 0.95), Math.round(px * 0.9)];
         rows = lv.map((p) => ({ p: String(p), l: String(Math.max(1, Math.round(lots0 * 0.5))) }));
         $('#avPlan').innerHTML = planHtml(); calc();
@@ -312,19 +312,19 @@
           <section class="card vside"><h3 style="margin-bottom:12px">Kalkulator Averaging Down</h3>
             <div class="fld"><span>Emiten (opsional, untuk mengambil harga &amp; support)</span><div class="row">${V.symInputHtml('avCode', V.sym())}<button class="btn-sm" id="avLoad">Ambil harga &amp; level</button></div><div class="note-sm" id="avInfo" style="margin:2px 0 0"></div></div>
             <div class="fgrid">
-              <label class="fld"><span>Lot dimiliki (1 lot = 100 saham)</span><input id="avLots" inputmode="decimal"></label>
-              <label class="fld"><span>Harga rata-rata (Rp)</span><input id="avAvg" inputmode="decimal"></label>
-              <label class="fld"><span>Harga sekarang (Rp)</span><input id="avPrice" inputmode="decimal"></label>
+              <label class="fld"><span>${M.lotSize > 1 ? 'Lot dimiliki (1 lot = 100 saham)' : 'Jumlah saham dimiliki'}</span><input id="avLots" inputmode="decimal"></label>
+              <label class="fld"><span>Harga rata-rata (${M.cur})</span><input id="avAvg" inputmode="decimal"></label>
+              <label class="fld"><span>Harga sekarang (${M.cur})</span><input id="avPrice" inputmode="decimal"></label>
               <span></span>
-              <label class="fld"><span>Biaya beli (%)</span><input id="avBf" inputmode="decimal" value="0.15"></label>
-              <label class="fld"><span>Biaya jual + pajak (%)</span><input id="avSf" inputmode="decimal" value="0.25"></label>
+              <label class="fld"><span>Biaya beli (%)</span><input id="avBf" inputmode="decimal" value="${M.buyFee}"></label>
+              <label class="fld"><span>Biaya jual + pajak (%)</span><input id="avSf" inputmode="decimal" value="${M.sellFee}"></label>
             </div>
             <div id="avSup"></div>
             <div class="h5">Rencana pembelian</div>
             <div class="plan-rows" id="avPlan"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn-sm" id="avAdd">+ Tambah baris</button><button class="btn-sm pri" id="avSuggest">Saran dari support</button></div>
-            <div class="h5">Berapa lot untuk mencapai rata-rata tertentu?</div>
-            <div class="fgrid"><label class="fld"><span>Target rata-rata (Rp)</span><input id="avT" inputmode="decimal"></label><label class="fld"><span>Beli di harga (Rp)</span><input id="avTp" inputmode="decimal"></label></div>
+            <div class="h5">Berapa ${M.unit} untuk mencapai rata-rata tertentu?</div>
+            <div class="fgrid"><label class="fld"><span>Target rata-rata (${M.cur})</span><input id="avT" inputmode="decimal"></label><label class="fld"><span>Beli di harga (${M.cur})</span><input id="avTp" inputmode="decimal"></label></div>
             <div class="note-sm" id="avSolve" style="margin:0"></div>
           </section>
           <aside class="card vside" id="avOut"></aside></div>`;

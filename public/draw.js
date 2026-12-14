@@ -12,7 +12,7 @@ function createDrawings(ctx) {
 
   let list = [], sel = null, tool = 'cursor', pending = null, drag = null, dirty = true, sig = '', symbol = '', color = '#f5a623', uid = 1;
 
-  const key = () => 'idxdraw:' + symbol;
+  const key = () => 'idxdraw' + (ctx.ns || '') + ':' + symbol;
   const persist = () => { try { localStorage.setItem(key(), JSON.stringify(list)); } catch {} };
   const load = () => { try { list = JSON.parse(localStorage.getItem(key()) || '[]'); } catch { list = []; } uid = list.reduce((m, d) => Math.max(m, d.id), 0) + 1; };
 

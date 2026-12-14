@@ -1,4 +1,4 @@
-// Server dashboard monitoring divergence saham IDX. Tanpa dependensi (Node >= 18).
+// Server dashboard monitoring divergence saham IDX & AS. Tanpa dependensi (Node >= 18).
 require('./lib/env');
 const http = require('http');
 const fs = require('fs');
@@ -7,6 +7,7 @@ const zlib = require('zlib');
 const { fetchCandles, fetchSeries, fetchDividends, NotFound, TF } = require('./lib/yahoo');
 const { analyze, perf, CFG } = require('./lib/analysis');
 const universe = require('./lib/universe');
+const { MARKETS, marketById, marketOf, bare, isOpen, lastCloseTs } = require('./lib/markets');
 const { fetchFundamentals, fetchTimeseries } = require('./lib/fundamentals');
 const { technical } = require('./lib/technical');
 const { flowDetail } = require('./lib/flow');
@@ -22,41 +23,27 @@ const DATA_DIR = SERVERLESS ? path.join(require('os').tmpdir(), 'idx-data') : pa
 const SCAN_BUDGET = +process.env.SCAN_BUDGET_MS || 8000; // serverless: waktu maksimal scan per request
 const PUBLIC = path.join(__dirname, 'public');
 
-const codes = universe.load();
-const store = {};     // store[tf] = Map(code -> {at, name, c, a, last})
-const scans = {};     // scans[tf] = {running, done, total, finishedAt}
-const wanted = {};    // tf -> timestamp permintaan terakhir dari UI
-const invalid = new Map(); // code -> timestamp (404)
-for (const tf of Object.keys(TF)) { store[tf] = new Map(); scans[tf] = { running: false, done: 0, total: 0, finishedAt: 0 }; }
+// Kunci emiten: kode IDX apa adanya, saham AS berawalan "US:" (lihat lib/markets.js)
+const codes = { id: universe.load('id'), us: universe.load('us') };
+const store = {};     // store[tf] = Map(key -> {at, name, c, a, last})
+const scans = { id: {}, us: {} };   // scans[pasar][tf] = {running, done, total, finishedAt}
+const wanted = { id: {}, us: {} };  // wanted[pasar][tf] = waktu permintaan terakhir dari UI
+const invalid = new Map();          // key -> waktu (404)
+for (const tf of Object.keys(TF)) {
+  store[tf] = new Map();
+  for (const m of Object.keys(MARKETS)) scans[m][tf] = { running: false, done: 0, total: 0, finishedAt: 0 };
+}
 
-// ---------- jam bursa ----------
-const wib = (ms = Date.now()) => new Date(ms + 7 * 3600e3);
-function marketOpen(ms = Date.now()) {
-  const d = wib(ms);
-  const dow = d.getUTCDay();
-  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return dow >= 1 && dow <= 5 && m >= 9 * 60 && m < 16 * 60;
-}
-function lastCloseTs(ms = Date.now()) {
-  // 16:15 WIB hari bursa terakhir (sudah lewat)
-  let d = wib(ms);
-  for (let i = 0; i < 8; i++) {
-    const dow = d.getUTCDay();
-    const close = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 16, 15) - 7 * 3600e3;
-    if (dow >= 1 && dow <= 5 && close <= ms) return close;
-    d = new Date(d.getTime() - 86400e3);
-  }
-  return 0;
-}
+// ---------- kesegaran data ----------
 const TTL = { '15m': 5, '1h': 10, '1d': 5, '1wk': 30 }; // menit, saat bursa buka
-function isFresh(entry, tf, now = Date.now()) {
+function isFresh(entry, tf, mk, now = Date.now()) {
   if (!entry) return false;
-  if (marketOpen(now)) return now - entry.at < TTL[tf] * 60e3;
-  return entry.at >= lastCloseTs(now);
+  if (isOpen(mk, now)) return now - entry.at < TTL[tf] * 60e3;
+  return entry.at >= lastCloseTs(mk, now);
 }
 
 // ---------- ringkasan ----------
-function summarize(tf, name, c, a) {
+function summarize(tf, c, a) {
   const n = c.t.length;
   const price = c.c[n - 1];
   let prev = n > 1 ? c.c[n - 2] : price;
@@ -77,11 +64,11 @@ function summarize(tf, name, c, a) {
   };
 }
 
-function ingest(tf, code, name, c) {
-  const a = c.t.length >= 60 ? analyze(c) : null;
-  const last = summarize(tf, name, c, a);
+function put(tf, code, name, c, at) {
+  const a = c.t.length >= 60 ? analyze(c, marketOf(code)) : null;
+  const last = summarize(tf, c, a);
   if (a) delete a.series; // seri indikator dihitung ulang saat detail diminta
-  const entry = { at: Date.now(), name, c, a, last };
+  const entry = { at, name, c, a, last };
   store[tf].set(code, entry);
   return entry;
 }
@@ -91,25 +78,25 @@ async function refreshOne(tf, code) {
   try {
     const { name, c } = await fetchCandles(code, tf);
     if (!c.t.length) throw new NotFound(code);
-    return ingest(tf, code, name, c);
+    return put(tf, code, name === code ? bare(code) : name, c, Date.now());
   } catch (e) {
     if (e instanceof NotFound) invalid.set(code, Date.now());
     return null;
   }
 }
 
-async function scan(tf, budgetMs = Infinity) {
-  const s = scans[tf];
+async function scan(mk, tf, budgetMs = Infinity) {
+  const s = scans[mk.id][tf];
   if (s.running) return s.promise;
-  s.promise = scanRun(tf, budgetMs).finally(() => { s.promise = null; });
+  s.promise = scanRun(mk, tf, budgetMs).finally(() => { s.promise = null; });
   return s.promise;
 }
-async function scanRun(tf, budgetMs) {
-  const s = scans[tf];
-  const todo = codes.filter((code) => {
+async function scanRun(mk, tf, budgetMs) {
+  const s = scans[mk.id][tf];
+  const todo = codes[mk.id].filter((code) => {
     const inv = invalid.get(code);
     if (inv && Date.now() - inv < 7 * 86400e3) return false;
-    return !isFresh(store[tf].get(code), tf);
+    return !isFresh(store[tf].get(code), tf, mk);
   });
   if (!todo.length) { s.pending = 0; return; }
   s.running = true; s.done = 0; s.total = todo.length; s.pending = todo.length;
@@ -126,14 +113,14 @@ async function scanRun(tf, budgetMs) {
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   s.running = false; s.finishedAt = Date.now(); s.pending = todo.length - idx;
   persist(tf); persistInvalid();
-  console.log(`[scan ${tf}] ${todo.length} emiten dalam ${((Date.now() - t0) / 1000).toFixed(1)} dtk`);
-  if (tf === '1d' && !SERVERLESS) scanFundamentals().catch((e) => console.error(e));
+  console.log(`[scan ${mk.id} ${tf}] ${todo.length} emiten dalam ${((Date.now() - t0) / 1000).toFixed(1)} dtk`);
+  if (tf === '1d' && !SERVERLESS) scanFundamentals(mk).catch((e) => console.error(e));
 }
 
 // ---------- fundamental ----------
 const FUND_TTL = 24 * 3600e3;
-const fund = {};           // code -> data fundamental ternormalisasi
-const fundScan = { running: false, done: 0, total: 0 };
+const fund = {};           // key -> data fundamental ternormalisasi
+const fundScan = { id: { running: false, done: 0, total: 0 }, us: { running: false, done: 0, total: 0 } };
 const fundFile = path.join(DATA_DIR, 'fundamentals.json');
 const fundFresh = (f) => f && f.v === 2 && Date.now() - f.at < FUND_TTL; // v2 = skema dengan data dividen
 
@@ -142,24 +129,25 @@ async function getFund(code) {
   try { fund[code] = await fetchFundamentals(code); } catch (e) { if (!fund[code]) return null; }
   return fund[code];
 }
-async function scanFundamentals(budgetMs = Infinity) {
-  if (fundScan.running) return;
-  const todo = [...store['1d'].keys()].filter((c) => !fundFresh(fund[c]));
+async function scanFundamentals(mk, budgetMs = Infinity) {
+  const fs_ = fundScan[mk.id];
+  if (fs_.running) return;
+  const todo = [...store['1d'].keys()].filter((c) => marketOf(c) === mk && !fundFresh(fund[c]));
   if (!todo.length) return;
   const deadline = Date.now() + budgetMs;
-  fundScan.running = true; fundScan.done = 0; fundScan.total = todo.length;
+  fs_.running = true; fs_.done = 0; fs_.total = todo.length;
   let idx = 0;
   const worker = async () => {
     while (idx < todo.length && Date.now() < deadline) {
       const code = todo[idx++];
       try { fund[code] = await fetchFundamentals(code); } catch { fund[code] = { code, none: true, v: 2, at: Date.now() - FUND_TTL + 600e3 }; } // coba lagi 10 menit kemudian
-      fundScan.done++;
+      fs_.done++;
     }
   };
   await Promise.all(Array.from({ length: SERVERLESS ? 6 : 4 }, worker));
-  fundScan.running = false;
+  fs_.running = false;
   try { fs.writeFileSync(fundFile, JSON.stringify(fund)); } catch {}
-  console.log(`[fundamental] ${todo.length} emiten diperbarui`);
+  console.log(`[fundamental ${mk.id}] ${todo.length} emiten diperbarui`);
 }
 function loadFund() {
   try { Object.assign(fund, JSON.parse(fs.readFileSync(fundFile, 'utf8'))); console.log(`[cache fundamental] ${Object.keys(fund).length} emiten`); } catch {}
@@ -184,36 +172,35 @@ function loadCache() {
   for (const tf of Object.keys(TF)) {
     try {
       const obj = JSON.parse(fs.readFileSync(cacheFile(tf), 'utf8'));
-      for (const [code, e] of Object.entries(obj)) {
-        const a = e.c.t.length >= 60 ? analyze(e.c) : null;
-        const last = summarize(tf, e.name, e.c, a);
-        if (a) delete a.series;
-        store[tf].set(code, { at: e.at, name: e.name, c: e.c, a, last });
-      }
+      for (const [code, e] of Object.entries(obj)) put(tf, code, e.name, e.c, e.at);
       console.log(`[cache ${tf}] ${store[tf].size} emiten dimuat`);
     } catch {}
   }
 }
 
-function ensure(tf) {
-  wanted[tf] = Date.now();
+function ensure(mk, tf) {
+  wanted[mk.id][tf] = Date.now();
   if (SERVERLESS) return; // di serverless scan dijalankan di dalam request (advance)
-  const s = scans[tf];
-  if (!s.running && Date.now() - s.finishedAt > 20e3) scan(tf).catch((e) => console.error(e));
+  const s = scans[mk.id][tf];
+  if (!s.running && Date.now() - s.finishedAt > 20e3) scan(mk, tf).catch((e) => console.error(e));
+  // fundamental juga disegarkan di sini: bila cache harga masih baru, scan harga tidak berjalan dan tidak memicunya
+  if (tf === '1d' && !s.running) scanFundamentals(mk).catch((e) => console.error(e));
 }
 
 if (!SERVERLESS) {
   setInterval(() => {
-    for (const tf of Object.keys(TF)) if (wanted[tf] && Date.now() - wanted[tf] < 30 * 60e3) ensure(tf);
+    for (const mk of Object.values(MARKETS)) {
+      for (const tf of Object.keys(TF)) if (wanted[mk.id][tf] && Date.now() - wanted[mk.id][tf] < 30 * 60e3) ensure(mk, tf);
+    }
   }, 60e3);
 }
 
 // Serverless: kerjakan sebagian scan di dalam request, sisanya di request polling berikutnya
-async function advance(tf) {
+async function advance(mk, tf) {
   const t0 = Date.now();
   const left = () => Math.max(0, SCAN_BUDGET - (Date.now() - t0));
-  await Promise.race([scan(tf, SCAN_BUDGET), new Promise((r) => setTimeout(r, SCAN_BUDGET + 2000))]);
-  if (tf === '1d' && left() > 1500 && !scans['1d'].pending) await scanFundamentals(left());
+  await Promise.race([scan(mk, tf, SCAN_BUDGET), new Promise((r) => setTimeout(r, SCAN_BUDGET + 2000))]);
+  if (tf === '1d' && left() > 1500 && !scans[mk.id]['1d'].pending) await scanFundamentals(mk, left());
 }
 
 // ---------- API ----------
@@ -233,39 +220,42 @@ function quickVal(code, price) {
   return v.available && v.fair ? { v: v.verdict, r: +v.ratio.toFixed(2), q: v.quality.label } : null;
 }
 
-function screenerPayload(tf) {
+function screenerPayload(mk, tf) {
   const rows = [];
   let at = 0;
   for (const [code, e] of store[tf]) {
-    if (!e.a) continue;
+    if (!e.a || marketOf(code) !== mk) continue;
     at = Math.max(at, e.at);
     const l = e.last;
     rows.push({
-      code, name: e.name, price: l.price, chg: l.chg, chgPct: l.chgPct, vol: l.vol, avgVal: l.avgVal,
+      code: bare(code), name: e.name, price: l.price, chg: l.chg, chgPct: l.chgPct, vol: l.vol, avgVal: l.avgVal,
       sup: l.sup, res: l.res, divs: activeDivs(e.a), trig: e.a.trig,
       setup: compactSetup(e.a.setup), fv: e.a.setup ? quickVal(code, l.price) : null,
       tr: e.a.tech || null, mf: e.a.flow || null,
     });
   }
-  const s = scans[tf];
+  const s = scans[mk.id][tf];
   const pending = s.pending || 0;
   const scanInfo = SERVERLESS ? { running: pending > 0, done: Math.max(0, (s.total || 0) - pending), total: s.total || 0 } : { running: s.running, done: s.done, total: s.total };
-  return { tf, asOf: at, marketOpen: marketOpen(), scan: scanInfo, total: codes.length, rows };
+  return { tf, market: mk.id, asOf: at, marketOpen: isOpen(mk), scan: scanInfo, total: codes[mk.id].length, rows };
+}
+
+async function entryFor(code, tf) {
+  let e = store[tf].get(code);
+  if (!isFresh(e, tf, marketOf(code))) { const f = await refreshOne(tf, code); if (f) e = f; }
+  return e || null;
 }
 
 async function stockPayload(code, tf) {
-  let e = store[tf].get(code);
-  if (!isFresh(e, tf)) {
-    const f = await refreshOne(tf, code);
-    if (f) e = f;
-    else if (!e) return null;
-  }
-  const a = analyze(e.c);
-  if (!a) return { code, tf, name: e.name, tooShort: true };
+  const mk = marketOf(code);
+  const e = await entryFor(code, tf);
+  if (!e) return null;
+  const a = analyze(e.c, mk);
+  if (!a) return { code: bare(code), tf, name: e.name, tooShort: true };
   const n = e.c.t.length;
   const first = Math.max(0, n - CFG.lookbackBars);
   return {
-    code, tf, name: e.name, at: e.at, marketOpen: marketOpen(),
+    code: bare(code), tf, name: e.name, at: e.at, marketOpen: isOpen(mk),
     candles: e.c, macd: a.series.macd, stoch: a.series.stoch,
     divs: a.divs.filter((d) => d.i2 >= first), sr: a.sr, perf: (tf === '1d' || tf === '1wk' || !store['1d'].get(code)) ? a.perf : perf(store['1d'].get(code).c), trig: a.trig, last: e.last,
     macdSource: CFG.macdSource,
@@ -273,27 +263,29 @@ async function stockPayload(code, tf) {
 }
 
 async function buildAnalysis(code, tf) {
-  let e = store[tf].get(code);
-  if (!isFresh(e, tf)) { const f = await refreshOne(tf, code); if (f) e = f; else if (!e) return null; }
-  const a = analyze(e.c);
-  if (!a) return { code, tf, tooShort: true };
+  const mk = marketOf(code);
+  const e = await entryFor(code, tf);
+  if (!e) return null;
+  const a = analyze(e.c, mk);
+  if (!a) return { code: bare(code), tf, tooShort: true };
   const f = await getFund(code);
   const price = e.c.c[e.c.t.length - 1];
   const val = valuate(f, price, fund);
-  const plan = buildPlan({ c: e.c, a, tf, val });
+  const plan = buildPlan({ c: e.c, a, tf, val, mk });
   const act = a.divs.filter((d) => d.active).map((d) => ({ jenis: d.kind === 'bull' ? 'bullish' : 'bearish', tipe: d.mode, indikator: d.ind, umur_bar: d.age, harga_pivot: [d.p1, d.p2] }));
   return {
-    code, tf, name: e.name, price, at: e.at, fundAt: f?.at || null, fundScan: { ...fundScan },
+    code: bare(code), tf, name: e.name, price, at: e.at, fundAt: f?.at || null,
     profile: f && !f.none ? { sector: f.sector, industry: f.industry, summary: f.summary, currency: f.currency } : null,
     val, plan, setup: a.setup, ai: { configured: ai.configured(), model: ai.MODEL },
     _tech: { active: act, trig: a.trig, sr: a.sr, perf: a.perf },
   };
 }
 
-function aiPayload(an) {
+function aiPayload(an, mk) {
   const v = an.val, p = an.plan;
-  const round = (x) => (typeof x === 'number' ? +x.toFixed(Math.abs(x) < 10 ? 3 : 0) : x);
+  const round = (x) => (typeof x === 'number' ? +x.toFixed(Math.abs(x) < 10 ? 3 : mk.id === 'us' ? 2 : 0) : x);
   return {
+    bursa: mk.exchange, mata_uang: mk.currency,
     emiten: { kode: an.code, nama: an.name, sektor: an.profile?.sector, industri: an.profile?.industry, harga_sekarang: an.price, timeframe: an.tf },
     valuasi: v.available ? {
       nilai_wajar: round(v.fair), rentang: [round(v.low), round(v.high)], harga_vs_wajar_rasio: round(v.ratio), verdict: v.verdictLabel, keyakinan: v.confidence,
@@ -318,45 +310,43 @@ async function cached(key, ttlMs, fn) {
   memo.set(key, { at: Date.now(), v });
   return v;
 }
-async function entryFor(code, tf) {
-  let e = store[tf].get(code);
-  if (!isFresh(e, tf)) { const f = await refreshOne(tf, code); if (f) e = f; }
-  return e || null;
-}
 
-async function marketPayload() {
-  const idx = await cached('ihsg', 45e3, async () => {
-    const r = await fetchSeries('^JKSE', '5d', '1d');
+async function marketPayload(mk) {
+  const indices = (await Promise.all(mk.indices.map(([symbol, name]) => cached('idx:' + symbol, 45e3, async () => {
+    const r = await fetchSeries(symbol, '5d', '1d');
     const m = r.meta || {}, n = r.c.c.length;
-    const price = m.regularMarketPrice ?? r.c.c[n - 1], prev = m.chartPreviousClose ?? r.c.c[n - 2];
-    return { price, prev, chg: price - prev, chgPct: prev ? ((price - prev) / prev) * 100 : 0 };
-  }).catch(() => null);
+    const price = m.regularMarketPrice ?? r.c.c[n - 1], prev = r.c.c[n - 2] ?? m.chartPreviousClose;
+    return { name, price, chg: price - prev, chgPct: prev ? ((price - prev) / prev) * 100 : 0 };
+  }).catch(() => null)))).filter(Boolean);
   let adv = 0, dec = 0, unc = 0;
   const movers = [];
   for (const [code, e] of store['1d']) {
     const l = e.last;
-    if (!l) continue;
+    if (!l || marketOf(code) !== mk) continue;
     if (l.chgPct > 0) adv++; else if (l.chgPct < 0) dec++; else unc++;
-    if (l.avgVal >= 5e8) movers.push({ code, price: l.price, chgPct: l.chgPct });
+    if (l.avgVal >= mk.minMoverValue) movers.push({ code: bare(code), price: l.price, chgPct: l.chgPct });
   }
   movers.sort((a, b) => b.chgPct - a.chgPct);
-  return { idx, breadth: { adv, dec, unc }, gainers: movers.slice(0, 5), losers: movers.slice(-5).reverse(), marketOpen: marketOpen() };
+  return { indices, breadth: { adv, dec, unc }, gainers: movers.slice(0, 5), losers: movers.slice(-5).reverse(), marketOpen: isOpen(mk) };
 }
 
-function fundamentalsPayload() {
+function fundamentalsPayload(mk) {
   const rows = [];
-  let stale = 0;
+  let stale = 0, total = 0;
   for (const [code, e] of store['1d']) {
+    if (marketOf(code) !== mk) continue;
+    total++;
     const f = fund[code];
     if (!fundFresh(f)) stale++;
     if (!f || f.none) continue;
     rows.push({
-      code, name: e.name, price: e.last.price, chgPct: e.last.chgPct, avgVal: e.last.avgVal, sector: f.sector, bank: f.isBank, fin: f.isFinancial, foreign: f.foreign,
+      code: bare(code), name: e.name, price: e.last.price, chgPct: e.last.chgPct, avgVal: e.last.avgVal, sector: f.sector, bank: f.isBank, fin: f.isFinancial, foreign: f.foreign,
       eps: f.eps, feps: f.feps, bvps: f.bvps, roe: f.roe, npm: f.npm, der: f.der, cr: f.curRatio, fcf: f.fcfPositive, cagr: f.niCagr, fg: f.fwdG, revg: f.revG,
       divYield: f.divYield, divRate: f.divRate, payout: f.payout, avg5: f.avg5Yield, trail: f.trailYield, exDiv: f.exDiv, lastDiv: f.lastDivValue, lastDivDate: f.lastDivDate, mcap: f.mcap,
     });
   }
-  return { asOf: Date.now(), total: store['1d'].size, loaded: rows.length, pending: stale > 0, rows };
+  // total 0 = scan harga pasar ini belum berjalan sama sekali
+  return { asOf: Date.now(), total, loaded: rows.length, pending: stale > 0 || total === 0, rows };
 }
 
 async function dividendsPayload(code) {
@@ -373,19 +363,22 @@ async function dividendsPayload(code) {
   const cutoff = new Date(Date.now() - 365 * 86400e3).toISOString().slice(0, 10);
   const ttm = hist.filter((d) => d.date >= cutoff).reduce((s, d) => s + d.amount, 0);
   const cagr = complete.length >= 3 && complete[0].total > 0 ? Math.pow(complete[complete.length - 1].total / complete[0].total, 1 / (complete.length - 1)) - 1 : null;
-  return { code, name: e?.name || code, price, history: hist.slice(-20), years, partialYears: [startYear, yearNow], ttm, yieldTtm: price ? ttm / price : null, cagr, exDiv: f?.exDiv ?? null, avg5Yield: f?.avg5Yield ?? null, payout: f?.payout ?? null };
+  return { code: bare(code), name: e?.name || bare(code), price, history: hist.slice(-20), years, partialYears: [startYear, yearNow], ttm, yieldTtm: price ? ttm / price : null, cagr, exDiv: f?.exDiv ?? null, avg5Yield: f?.avg5Yield ?? null, payout: f?.payout ?? null };
 }
 
 async function pbvPayload(code) {
+  const mk = marketOf(code);
   const f = await getFund(code);
   if (!f || f.none) return { ok: false, reason: 'Data fundamental emiten ini tidak tersedia di Yahoo Finance.' };
+  // ADR/saham AS yang melapor dalam mata uang lain: rasio saham per ADR tidak diketahui, BVPS tidak bisa dihitung dengan benar
+  if (f.foreign && mk.id === 'us') return { ok: false, reason: `PBV band tidak tersedia: laporan keuangan emiten ini dalam ${f.currency} (biasanya ADR), sehingga nilai buku per saham tidak bisa dihitung dengan akurat.` };
   const [wk, ts] = await Promise.all([
     cached('wk:' + code, 6 * 3600e3, async () => (await fetchSeries(code, '5y', '1wk')).c),
     cached('ts:' + code, 24 * 3600e3, () => fetchTimeseries(code)),
   ]);
   const fx = f.foreign ? await cached('fx', 12 * 3600e3, async () => (await fetchSeries('USDIDR=X', '6y', '1wk')).c) : null;
   const price = store['1d'].get(code)?.last.price ?? wk.c[wk.c.length - 1];
-  return { code, name: store['1d'].get(code)?.name || code, sector: f.sector, currency: f.currency, price, ...buildPbv({ weekly: wk, ts, foreign: f.foreign, fx, price }) };
+  return { code: bare(code), name: store['1d'].get(code)?.name || bare(code), sector: f.sector, currency: f.currency, price, ...buildPbv({ weekly: wk, ts, foreign: f.foreign, fx, price }) };
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
@@ -408,60 +401,62 @@ const handler = async (req, res) => {
     const u = new URL(req.url, 'http://x');
     let p = decodeURIComponent(u.pathname);
     if (SERVERLESS && u.searchParams.has('__p')) p = '/api/' + u.searchParams.get('__p'); // rewrite Vercel membawa path asli di query
+    const mk = marketById(u.searchParams.get('m'));
+    const tf = TF[u.searchParams.get('tf')] ? u.searchParams.get('tf') : '1d';
+    // kode dari URL -> kunci internal (null bila formatnya tidak valid untuk pasar tersebut)
+    const toKey = (raw) => { const c = raw.toUpperCase().replace(/\.JK$/, ''); return mk.codeRe.test(c) ? mk.prefix + c : null; };
+
     if (p === '/api/screener') {
-      const tf = TF[u.searchParams.get('tf')] ? u.searchParams.get('tf') : '1d';
-      if (SERVERLESS) await advance(tf); else ensure(tf);
-      return sendJson(req, res, 200, screenerPayload(tf));
+      if (SERVERLESS) await advance(mk, tf); else ensure(mk, tf);
+      return sendJson(req, res, 200, screenerPayload(mk, tf));
     }
     if (p.startsWith('/api/analysis/') || p.startsWith('/api/ai/')) {
       const isAi = p.startsWith('/api/ai/');
-      const code = p.slice(isAi ? 8 : 14).toUpperCase().replace(/\.JK$/, '');
-      const tf = TF[u.searchParams.get('tf')] ? u.searchParams.get('tf') : '1d';
-      if (!/^[A-Z0-9]{2,6}$/.test(code)) return sendJson(req, res, 400, { error: 'kode tidak valid' });
+      const code = toKey(p.slice(isAi ? 8 : 14));
+      if (!code) return sendJson(req, res, 400, { error: 'kode tidak valid' });
       const an = await buildAnalysis(code, tf);
-      if (!an) return sendJson(req, res, 404, { error: `Data ${code} tidak ditemukan` });
+      if (!an) return sendJson(req, res, 404, { error: `Data ${bare(code)} tidak ditemukan` });
       if (an.tooShort) return sendJson(req, res, 422, { error: 'Data terlalu pendek untuk analisis' });
       if (!isAi) { delete an._tech; return sendJson(req, res, 200, an); }
       try {
         const key = [code, tf, Math.round(an.price), an.plan.action, Math.floor(Date.now() / 3600e3)].join('|');
-        const out = await ai.narrate(key, aiPayload(an), u.searchParams.get('refresh') === '1');
+        const out = await ai.narrate(key, aiPayload(an, mk), u.searchParams.get('refresh') === '1');
         return sendJson(req, res, 200, { ok: true, ...out });
       } catch (e) {
         return sendJson(req, res, 200, { ok: false, code: e.code || 'error', error: e.message });
       }
     }
-    if (p === '/api/market') return sendJson(req, res, 200, await marketPayload());
+    if (p === '/api/market') return sendJson(req, res, 200, await marketPayload(mk));
     if (p === '/api/fundamentals') {
-      if (SERVERLESS) await advance('1d'); else ensure('1d');
-      return sendJson(req, res, 200, fundamentalsPayload());
+      if (SERVERLESS) await advance(mk, '1d'); else ensure(mk, '1d');
+      return sendJson(req, res, 200, fundamentalsPayload(mk));
     }
-    const sub = p.match(/^\/api\/(dividends|pbv|technical|flow)\/([A-Za-z0-9.]+)$/);
+    const sub = p.match(/^\/api\/(dividends|pbv|technical|flow)\/([A-Za-z0-9.\-]+)$/);
     if (sub) {
-      const code = sub[2].toUpperCase().replace(/\.JK$/, '');
-      const tf = TF[u.searchParams.get('tf')] ? u.searchParams.get('tf') : '1d';
-      if (!/^[A-Z0-9]{2,6}$/.test(code)) return sendJson(req, res, 400, { error: 'kode tidak valid' });
+      const code = toKey(sub[2]);
+      if (!code) return sendJson(req, res, 400, { error: 'kode tidak valid' });
       try {
         if (sub[1] === 'dividends') return sendJson(req, res, 200, await dividendsPayload(code));
         if (sub[1] === 'pbv') return sendJson(req, res, 200, await pbvPayload(code));
-        wanted[tf] = Date.now();
+        wanted[mk.id][tf] = Date.now();
         const e = await entryFor(code, tf);
-        if (!e) return sendJson(req, res, 404, { error: `Data ${code} tidak ditemukan` });
+        if (!e) return sendJson(req, res, 404, { error: `Data ${bare(code)} tidak ditemukan` });
         if (sub[1] === 'technical') {
-          const t = technical(e.c, !marketOpen());
-          return t ? sendJson(req, res, 200, { code, tf, name: e.name, final: !marketOpen(), last: e.last, ...t }) : sendJson(req, res, 422, { error: 'Data terlalu pendek untuk analisis teknikal' });
+          const final = !isOpen(mk);
+          const t = technical(e.c, final, mk);
+          return t ? sendJson(req, res, 200, { code: bare(code), tf, name: e.name, final, last: e.last, ...t }) : sendJson(req, res, 422, { error: 'Data terlalu pendek untuk analisis teknikal' });
         }
-        return sendJson(req, res, 200, { code, tf, name: e.name, t: e.c.t, close: e.c.c, ...flowDetail(e.c) });
+        return sendJson(req, res, 200, { code: bare(code), tf, name: e.name, t: e.c.t, close: e.c.c, ...flowDetail(e.c) });
       } catch (err) {
-        return sendJson(req, res, err instanceof NotFound ? 404 : 502, { error: err instanceof NotFound ? `Data ${code} tidak ditemukan` : 'Gagal mengambil data dari Yahoo Finance: ' + err.message });
+        return sendJson(req, res, err instanceof NotFound ? 404 : 502, { error: err instanceof NotFound ? `Data ${bare(code)} tidak ditemukan` : 'Gagal mengambil data dari Yahoo Finance: ' + err.message });
       }
     }
     if (p.startsWith('/api/stock/')) {
-      const code = p.slice(11).toUpperCase().replace(/\.JK$/, '');
-      const tf = TF[u.searchParams.get('tf')] ? u.searchParams.get('tf') : '1d';
-      if (!/^[A-Z0-9]{2,6}$/.test(code)) return sendJson(req, res, 400, { error: 'kode tidak valid' });
-      wanted[tf] = Date.now();
+      const code = toKey(p.slice(11));
+      if (!code) return sendJson(req, res, 400, { error: 'kode tidak valid' });
+      wanted[mk.id][tf] = Date.now();
       const out = await stockPayload(code, tf);
-      return out ? sendJson(req, res, 200, out) : sendJson(req, res, 404, { error: `Data ${code} tidak ditemukan` });
+      return out ? sendJson(req, res, 200, out) : sendJson(req, res, 404, { error: `Data ${bare(code)} tidak ditemukan` });
     }
     // static
     let f = path.normalize(path.join(PUBLIC, p === '/' ? 'index.html' : p));
@@ -478,9 +473,9 @@ loadCache();
 loadFund();
 if (require.main === module) {
   http.createServer(handler).listen(PORT, () => {
-    console.log(`Dashboard IDX: http://localhost:${PORT}  (${codes.length} emiten di universe)`);
-    ensure('1d');
-    setTimeout(() => scanFundamentals().catch((e) => console.error(e)), 8000);
+    console.log(`Dashboard saham: http://localhost:${PORT}  (IDX ${codes.id.length} emiten, AS ${codes.us.length} simbol)`);
+    ensure(MARKETS.id, '1d'); // pasar AS di-scan saat pertama kali diminta
+    setTimeout(() => scanFundamentals(MARKETS.id).catch((e) => console.error(e)), 8000);
   });
 }
 module.exports = handler;

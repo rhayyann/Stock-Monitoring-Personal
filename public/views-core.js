@@ -30,10 +30,10 @@ const V = { cur: 'market', views: {}, timers: [], charts: [], onThemeChange: nul
 
   // kode emiten aktif dipakai bersama semua tab
   V.sym = () => state.code;
-  V.setSym = (code) => { code = String(code || '').toUpperCase().replace(/\.JK$/, ''); if (/^[A-Z0-9]{2,6}$/.test(code)) { state.code = code; save(); return code; } return null; };
+  V.setSym = (code) => { code = String(code || '').toUpperCase().replace(/\.JK$/, ''); if (M.codeRe.test(code)) { state.code = code; save(); return code; } return null; };
 
   // input kode dengan saran (datalist) dari data screener yang sudah dimuat
-  V.symInputHtml = (id, value) => `<input id="${id}" list="vCodes" value="${esc(value || '')}" placeholder="Kode, mis. BBCA" autocomplete="off" spellcheck="false" style="text-transform:uppercase">`;
+  V.symInputHtml = (id, value) => `<input id="${id}" list="vCodes" value="${esc(value || '')}" placeholder="Kode, mis. ${M.defaultCode}" autocomplete="off" spellcheck="false" style="text-transform:uppercase">`;
   V.fillDatalist = () => {
     let dl = $('#vCodes');
     if (!dl) { dl = document.createElement('datalist'); dl.id = 'vCodes'; document.body.appendChild(dl); }
@@ -77,13 +77,13 @@ const V = { cur: 'market', views: {}, timers: [], charts: [], onThemeChange: nul
   const origTheme = applyTheme;
   applyTheme = function (t) { origTheme(t); V.onThemeChange?.(); };
 
-  // ---------- strip pasar (IHSG + breadth) ----------
+  // ---------- strip pasar (indeks + jumlah saham naik/turun) ----------
   async function marketStrip() {
     try {
       const m = await V.api('/api/market');
-      const idx = m.idx, b = m.breadth;
+      const b = m.breadth;
       const mv = (r) => `<span class="mv" data-code="${r.code}"><b>${r.code}</b> <span class="${cls(r.chgPct)}">${fPct(r.chgPct, 1)}</span></span>`;
-      $('#mktStrip').innerHTML = (idx ? `<span>IHSG <b>${nf2.format(idx.price)}</b> <span class="${cls(idx.chg)}">${fPct(idx.chgPct)}</span></span><i class="sepd"></i>` : '')
+      $('#mktStrip').innerHTML = m.indices.map((i) => `<span>${i.name} <b>${nf2.format(i.price)}</b> <span class="${cls(i.chg)}">${fPct(i.chgPct)}</span></span><i class="sepd"></i>`).join('')
         + `<span><span class="up">▲ ${b.adv}</span> <span class="dn">▼ ${b.dec}</span> <span>■ ${b.unc}</span></span>`
         + (m.gainers.length ? `<span class="mvgrp"><i class="sepd"></i><span>Naik: ${m.gainers.slice(0, 3).map(mv).join(' ')}</span><i class="sepd"></i><span>Turun: ${m.losers.slice(0, 3).map(mv).join(' ')}</span></span>` : '');
     } catch { /* strip bersifat tambahan */ }
@@ -143,6 +143,11 @@ const V = { cur: 'market', views: {}, timers: [], charts: [], onThemeChange: nul
     ['Pasar IDX', 'ARA / ARB', 'Auto rejection', 'Batas kenaikan/penurunan harga harian. Besarnya bergantung rentang harga dan bisa diubah regulator; cek aturan BEI terbaru.'],
     ['Pasar IDX', 'IHSG', 'Indeks Harga Saham Gabungan', 'Indeks seluruh saham di BEI. Strip di bawah header menampilkan IHSG dan jumlah saham naik/turun hari ini.'],
     ['Pasar IDX', 'Likuiditas', 'Nilai transaksi harian', 'Rata-rata nilai transaksi per hari. Saham tidak likuid sulit dibeli/dijual di harga yang diinginkan; filter likuiditas membantu menyaringnya.'],
+    ['Pasar AS', 'Jam bursa AS', 'NYSE & Nasdaq', 'Sesi reguler 09:30-16:00 waktu New York: sekitar 20:30-03:00 WIB saat musim panas (EDT) dan 21:30-04:00 WIB saat musim dingin (EST). Data pre-market dan after-hours tidak disertakan.'],
+    ['Pasar AS', 'Indeks AS', 'S&P 500, Nasdaq, Dow', 'S&P 500: 500 perusahaan besar. Nasdaq Composite: condong ke teknologi. Dow Jones: 30 perusahaan blue chip, dibobot menurut harga.'],
+    ['Pasar AS', 'Fraksi & lot AS', '$0,01', 'Harga bergerak dalam kelipatan $0,01 dan bisa dibeli per 1 saham (sebagian broker mendukung pecahan saham). Tidak ada ARA/ARB harian; ada penghentian sementara (halt) saat volatilitas ekstrem.'],
+    ['Pasar AS', 'ADR', 'American Depositary Receipt', 'Sertifikat saham perusahaan non-AS yang diperdagangkan di bursa AS. Laporan keuangannya sering dalam mata uang lain dan satu ADR bisa mewakili beberapa saham asli, sehingga rasio berbasis nilai buku perlu hati-hati.'],
+    ['Pasar AS', 'Risiko kurs & pajak', 'Investor Indonesia', 'Hasil dalam rupiah dipengaruhi kurs USD/IDR. Dividen saham AS umumnya dipotong pajak di sumber; tarifnya bergantung status pajak dan broker Anda.'],
     ['Aplikasi', 'Sedang terbentuk', 'Entry dini', 'Low kedua sudah lebih rendah tetapi indikator lebih tinggi, harga belum naik. Divergence belum terkonfirmasi sehingga bisa batal bila harga menembus lebih rendah.'],
     ['Aplikasi', 'Mendekati', 'Antisipasi', 'Harga tinggal sedikit di atas low sebelumnya sementara indikator masih lebih tinggi dari levelnya saat itu. Divergence belum terjadi.'],
     ['Aplikasi', 'Siap / Mulai terkonfirmasi', '5 konfirmasi', 'Setelah divergence: StochRSI naik, MACD naik, penutupan di atas EMA20, breakout 3 bar, dan volume > 1,2× rata-rata. Siap = minimal 3 konfirmasi dengan R:R memadai.'],

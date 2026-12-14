@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>IDX Divergence Monitor</title>
+<title>Saham Divergence Monitor</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23141416'/%3E%3Cpath d='M6 22l6-8 5 5 9-11' fill='none' stroke='%23ff4d5e' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <script>try{var t=localStorage.getItem('idxtheme');document.documentElement.dataset.theme=t||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark')}catch(e){document.documentElement.dataset.theme='dark'}</script>
 <link rel="stylesheet" href="style.css">
@@ -12,8 +12,9 @@
 <header class="top">
   <div class="brand">
     <div class="logo"><svg viewBox="0 0 32 32" width="20" height="20"><path d="M5 22l7-9 5 5 10-12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <b>IDX Monitor</b>
+    <b>Saham Monitor</b>
   </div>
+  <div class="seg" id="mktSeg" title="Pilih pasar"><button data-mk="id">IDX</button><button data-mk="us">Saham AS</button></div>
   <div class="seg" id="tfSeg" aria-label="Timeframe">
     <button data-tf="15m">15m</button><button data-tf="1h">1H</button><button data-tf="1d">1D</button><button data-tf="1wk">1W</button>
   </div>
@@ -126,6 +127,7 @@
 </main>
 <main class="page" id="page" hidden></main>
 
+<script src="market.js"></script>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <script src="indicators.js"></script>
 <script src="draw.js"></script>

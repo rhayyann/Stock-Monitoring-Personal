@@ -1,7 +1,7 @@
 /* Tab: Dividend Yield, Money Flow (proksi), Technical */
 (function () {
   const pct1 = (v) => (v == null || !isFinite(v) ? '—' : nf1.format(v * 100) + '%');
-  const rp = (v) => (v == null || !isFinite(v) ? '—' : (v < 0 ? '-' : '') + 'Rp' + nf0.format(Math.abs(Math.round(v))));
+  const rp = (v) => (v == null || !isFinite(v) ? '—' : M.money(v));
   const chgCell = (v) => `<td class="${cls(v)}">${fPct(v)}</td>`;
 
   function newChart(box) {
@@ -21,7 +21,7 @@
   V.views.div = (() => {
     const S = { cat: 'all', minY: '0', safe: false, soon: false, q: '', sort: { key: 'yld', dir: -1 }, sel: null };
     let data = null, det = null;
-    const COLS = [['code', 'Emiten', 'l'], ['price', 'Harga'], ['yld', 'Yield'], ['dps', 'DPS (Rp)'], ['payout', 'Payout'], ['avg5', 'Rata-rata 5Y'], ['rel', 'vs 5Y'], ['exMs', 'Ex-date terakhir'], ['safeScore', 'Keamanan', 'l'], ['sector', 'Sektor', 'l']];
+    const COLS = [['code', 'Emiten', 'l'], ['price', 'Harga'], ['yld', 'Yield'], ['dps', `DPS (${M.cur})`], ['payout', 'Payout'], ['avg5', 'Rata-rata 5Y'], ['rel', 'vs 5Y'], ['exMs', 'Ex-date terakhir'], ['safeScore', 'Keamanan', 'l'], ['sector', 'Sektor', 'l']];
 
     function enrich(r) {
       const yld = r.divRate > 0 && r.price > 0 ? r.divRate / r.price : (r.divYield > 0.0001 ? r.divYield : null);
@@ -34,7 +34,7 @@
     function view() {
       if (!data) return [];
       const q = S.q.toLowerCase();
-      let rows = data.rows.filter((r) => r.avgVal >= 5e7).map(enrich).filter((r) => r.yld != null);
+      let rows = data.rows.filter((r) => r.avgVal >= M.divLiq).map(enrich).filter((r) => r.yld != null);
       rows = rows.filter((r) => r.yld * 100 >= +S.minY);
       if (S.safe) rows = rows.filter((r) => r.safety === 'aman');
       if (S.soon) rows = rows.filter((r) => r.upcoming && r.days <= 60);
@@ -74,7 +74,7 @@
         <div class="kpis"><div class="kpi"><small>Yield 12 bulan terakhir</small><b class="up">${pct1(det.yieldTtm)}</b><em>${rp(det.ttm)} per saham</em></div><div class="kpi"><small>Yield berjalan (Yahoo)</small><b>${pct1(e.yld)}</b><em>rata-rata 5 tahun ${det.avg5Yield ? pct1(det.avg5Yield) : '—'}</em></div>
           <div class="kpi"><small>Pertumbuhan dividen (CAGR)</small><b class="${cls(det.cagr)}">${det.cagr == null ? '—' : pct1(det.cagr)}</b><em>tahun penuh dalam data</em></div><div class="kpi"><small>Payout ratio</small><b>${det.payout != null ? nf0.format(det.payout * 100) + '%' : '—'}</b><em>${e.safety ? 'keamanan: ' + e.safety : ''}</em></div></div>
         ${e.upcoming ? `<div class="verdict good" style="margin-bottom:10px"><div class="v-label" style="font-size:14px">Ex-date ${V.ts(e.exMs / 1000)}</div><div class="v-sub">${e.days} hari lagi. Anda harus memegang saham sampai akhir cum date (sehari bursa sebelum ex-date) untuk berhak dividen.</div></div>` : ''}
-        <div class="h5">Dividen per tahun (Rp/saham)</div>${det.years.length ? bars(det.years, det.partialYears || []) : '<div class="msg" style="padding:12px">Tidak ada riwayat dividen.</div>'}
+        <div class="h5">Dividen per tahun (${M.cur}/saham)</div>${det.years.length ? bars(det.years, det.partialYears || []) : '<div class="msg" style="padding:12px">Tidak ada riwayat dividen.</div>'}
         <div class="h5">Pembayaran terakhir</div>
         <table class="mini-tbl">${det.history.slice(-8).reverse().map((h) => `<tr><td>${V.isoDate(h.date)}</td><td><b>${nf2.format(h.amount)}</b></td></tr>`).join('') || '<tr><td colspan="2">—</td></tr>'}</table>
         <p class="note-sm">Pada ex-date harga saham cenderung turun sekitar sebesar dividen, jadi dividen bukan "uang gratis". Yield tinggi dari harga yang anjlok bisa menjebak; cek payout, arus kas, dan tren laba.</p>`;
@@ -115,7 +115,7 @@
 
   // ============================ MONEY FLOW (proksi) ============================
   V.views.flow = (() => {
-    const S = { cat: 'all', st: 'all', liq: '500000000', q: '', sort: { key: 'stOrd', dir: -1 }, sel: null };
+    const S = { cat: 'all', st: 'all', liq: M.flowLiq, q: '', sort: { key: 'stOrd', dir: -1 }, sel: null };
     let det = null, ch = null;
     const COLS = [['code', 'Emiten', 'l'], ['price', 'Harga'], ['chgPct', 'Chg'], ['cmf', 'CMF 20'], ['mfi', 'MFI 14'], ['obv', 'OBV 20 bar'], ['ud', 'Vol naik/turun'], ['chg20', 'Harga 20 bar'], ['stOrd', 'Status', 'l']];
     const ST = { acc: ['Akumulasi', 'cheap'], acc_h: ['Akumulasi tersembunyi', 'fair'], dist: ['Distribusi', 'rich'], dist_h: ['Distribusi tersembunyi', 'st-ext'], neutral: ['Netral', 'na'] };
@@ -193,7 +193,7 @@
           <div class="vhead"><h3>Money Flow <small id="flCount"></small></h3><div class="vfilters">
             <input id="flQ" placeholder="Cari kode / nama" autocomplete="off" style="width:150px" value="${esc(S.q)}">
             <label>Status <select id="flSt"><option value="all">Semua</option><option value="acc">Akumulasi</option><option value="acc_h">Akumulasi tersembunyi</option><option value="dist">Distribusi</option><option value="dist_h">Distribusi tersembunyi</option><option value="neutral">Netral</option></select></label>
-            <label>Likuiditas <select id="flLiq"><option value="0">Semua</option><option value="100000000">≥ Rp100 jt</option><option value="500000000">≥ Rp500 jt</option><option value="1000000000">≥ Rp1 M</option><option value="5000000000">≥ Rp5 M</option></select></label></div></div>
+            <label>Likuiditas <select id="flLiq">${M.liqOptions()}</select></label></div></div>
           <div class="banner" style="margin-top:0"><b>Catatan data:</b> Yahoo Finance tidak menyediakan <i>broker summary</i> (net buy/sell per kode broker) maupun foreign flow. Tab ini memakai <b>proksi aliran dana dari harga &amp; volume</b> (CMF, OBV, MFI, rasio volume naik/turun). Untuk data broker sebenarnya perlu sumber lain (mis. data bursa/penyedia berbayar).</div>
           <div class="tabs vtabs" id="flCats"></div>
           <div class="table-wrap"><table class="vtbl"><thead><tr id="flHead"></tr></thead><tbody id="flBody"></tbody></table></div></section>
@@ -217,7 +217,7 @@
 
   // ============================ TECHNICAL ============================
   V.views.tech = (() => {
-    const S = { cat: 'all', rt: 'all', liq: '100000000', q: '', sort: { key: 's', dir: -1 }, sel: null, piv: 'classic' };
+    const S = { cat: 'all', rt: 'all', liq: M.liqDefault, q: '', sort: { key: 's', dir: -1 }, sel: null, piv: 'classic' };
     let det = null;
     const COLS = [['code', 'Emiten', 'l'], ['price', 'Harga'], ['chgPct', 'Chg'], ['', 'Rating', 'l'], ['s', 'Skor'], ['ob', 'Osilator'], ['mb', 'Moving avg'], ['rsi', 'RSI']];
     const RT = { 'Strong Buy': 'rt-sb', Buy: 'rt-b', Neutral: 'rt-n', Sell: 'rt-s', 'Strong Sell': 'rt-ss' };
@@ -293,7 +293,7 @@
           <div class="vhead"><h3>Technical <small id="tcCount"></small></h3><div class="vfilters">
             <input id="tcQ" placeholder="Cari kode / nama" autocomplete="off" style="width:150px" value="${esc(S.q)}">
             <label>Rating <select id="tcRt"><option value="all">Semua</option><option>Strong Buy</option><option>Buy</option><option>Neutral</option><option>Sell</option><option>Strong Sell</option></select></label>
-            <label>Likuiditas <select id="tcLiq"><option value="0">Semua</option><option value="100000000">≥ Rp100 jt</option><option value="500000000">≥ Rp500 jt</option><option value="1000000000">≥ Rp1 M</option><option value="5000000000">≥ Rp5 M</option></select></label></div></div>
+            <label>Likuiditas <select id="tcLiq">${M.liqOptions()}</select></label></div></div>
           <div class="banner" style="margin-top:0">Rating gabungan 9 osilator (RSI, Stochastic, CCI, ADX, Awesome, Momentum, MACD, StochRSI, Williams %R) dan 12 moving average (EMA/SMA 10-200). Mengikuti timeframe yang dipilih di header (default harian). Kolom Osilator/Moving avg: buy / sell / netral.</div>
           <div class="tabs vtabs" id="tcCats"></div>
           <div class="table-wrap"><table class="vtbl"><thead><tr id="tcHead"></tr></thead><tbody id="tcBody"></tbody></table></div></section>
