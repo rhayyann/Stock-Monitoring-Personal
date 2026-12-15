@@ -236,7 +236,7 @@ function buildOscillators(d) {
 
 function renderChart(d, keepRange) {
   const c = d.candles;
-  const prevRange = keepRange ? chart.timeScale().getVisibleLogicalRange() : null;
+  const prevRange = keepRange ? pendingRange || chart.timeScale().getVisibleLogicalRange() : null;
   clearDyn(); ensureMain();
   chart.timeScale().applyOptions({ timeVisible: intraday(d.tf) });
   S.main.setData(state.type === 'candle' ? c.t.map((t, i) => ({ time: t, open: c.o[i], high: c.h[i], low: c.l[i], close: c.c[i] })) : c.t.map((t, i) => ({ time: t, value: c.c[i] })));
@@ -273,13 +273,13 @@ function renderChart(d, keepRange) {
   markersApi.setMarkers(mk);
 
   if (state.showSR) {
-    const level = (l, color, title) => {
+    const level = (l, color, title, nearest) => {
       const t0 = Math.max(l.t0 ?? c.t[0], c.t[0]), t1 = c.t[c.t.length - 1];
-      if (t0 < t1) add(LW.LineSeries, { color, lineWidth: 3, lineStyle: LW.LineStyle.Solid, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, 0).setData([{ time: t0, value: l.price }, { time: t1, value: l.price }]);
+      if (t0 < t1) add(LW.LineSeries, { color, lineWidth: 3, lineStyle: LW.LineStyle.Solid, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...(nearest ? {} : { autoscaleInfoProvider: () => null }) }, 0).setData([{ time: t0, value: l.price }, { time: t1, value: l.price }]);
       priceLines.push(S.main.createPriceLine({ price: l.price, color, lineVisible: false, axisLabelVisible: true, title }));
     };
-    d.sr.supports.forEach((l, i) => level(l, COL.sup, `S${i + 1}`));
-    d.sr.resistances.forEach((l, i) => level(l, COL.res, `R${i + 1}`));
+    d.sr.supports.forEach((l, i) => level(l, COL.sup, `S${i + 1}`, i === 0));
+    d.sr.resistances.forEach((l, i) => level(l, COL.res, `R${i + 1}`, i === 0));
     const p = state.analysis?.plan;
     if (p && state.analysis.code === d.code && state.analysis.tf === d.tf) { // level rencana entry
       priceLines.push(S.main.createPriceLine({ price: p.stop, color: rgba(COL.dn, 0.9), lineWidth: 1, lineStyle: LW.LineStyle.Dotted, axisLabelVisible: true, title: 'SL' }));
@@ -289,11 +289,19 @@ function renderChart(d, keepRange) {
   }
   buildLegends();
   layoutPanes();
-  if (prevRange) chart.timeScale().setVisibleLogicalRange(prevRange); else applyRange();
+  if (prevRange) setRange(prevRange); else applyRange();
   legendText(-1);
   drawings.markDirty();
 }
 
+// Rentang waktu baru berlaku pada frame berikutnya. Gambar ulang yang datang sebelum itu (mis. data analisis)
+// harus memakai rentang yang baru diminta, bukan membaca rentang emiten sebelumnya.
+let pendingRange = null;
+function setRange(r) {
+  pendingRange = r;
+  chart.timeScale().setVisibleLogicalRange(r);
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (pendingRange === r) pendingRange = null; }));
+}
 function applyRange() {
   const d = state.stock;
   if (!d?.candles) return;
@@ -301,7 +309,12 @@ function applyRange() {
   const days = (RANGES[state.tf].find((r) => r[0] === state.range[state.tf]) || [0, 0])[1];
   let from = 0;
   if (days) { const target = c.t[n - 1] - days * 86400; while (from < n - 1 && c.t[from] < target) from++; }
-  chart.timeScale().setVisibleLogicalRange({ from: from - 0.5, to: n - 1 + 6 });
+  setRange({ from: from - 0.5, to: n - 1 + 6 });
+  fitPrice();
+}
+// menarik sumbu harga mematikan skala otomatis; tanpa ini rentang harga emiten sebelumnya ikut terbawa
+function fitPrice() {
+  chart.panes().forEach((_, i) => chart.priceScale('right', i).applyOptions({ autoScale: true }));
 }
 function renderRangeBar() {
   $('#rangeBar').innerHTML = '<div class="rg">' + RANGES[state.tf].map(([k]) => `<button data-r="${k}" class="${state.range[state.tf] === k ? 'on' : ''}">${k}</button>`).join('') + '</div>';
