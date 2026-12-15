@@ -12,11 +12,11 @@ npm start       # lalu buka http://localhost:3000
 Scan pertama ±5–30 detik (388 emiten, 10 request paralel), setelahnya data di-cache ke `data/` dan di-refresh otomatis di background (tiap 5 menit saat bursa buka). Pindah emiten = instan karena dilayani dari cache.
 
 ## Saham AS
-Tombol **Saham AS** di header memuat ulang dashboard untuk pasar Amerika (bisa juga lewat `?m=us`). Semua halaman ikut berpindah: screener divergence, chart, analisis, entry besok, dan seluruh tab. Pilihan emiten, filter, dan garis gambar disimpan terpisah per pasar.
+Tombol **Saham AS** di header memuat ulang dashboard untuk pasar Amerika (bisa juga lewat `?m=us`). Semuanya ikut berpindah: screener divergence, chart, analisis, dan entry besok. Pilihan emiten, filter, dan garis gambar disimpan terpisah per pasar.
 - **Emiten**: ±245 saham dan ETF populer (`lib/universe.js`), indeks S&P 500 / Nasdaq / Dow di strip atas. Tambah sendiri lewat `data/custom-tickers-us.json`, mis. `["RBLX","U"]`.
-- **Format**: harga dalam dolar dengan 2 desimal, level dibulatkan ke $0,01, satuan per **saham** (bukan lot), kategori harga dan ambang likuiditas dalam dolar. Biaya beli/jual di kalkulator averaging default 0%.
+- **Format**: harga dalam dolar dengan 2 desimal, level dibulatkan ke $0,01, kategori harga dan ambang likuiditas dalam dolar.
 - **Valuasi**: biaya ekuitas 10% dan growth 3,5% (ubah lewat `US_COST_OF_EQUITY` / `US_LONG_TERM_GROWTH`), median sektor hanya dari saham AS. Bila PBV di atas 10× (umumnya karena buyback), metode berbasis nilai buku tidak dipakai; sering kali hanya P/E yang tersisa, sehingga nilai wajarnya kasar (panel menandainya "keyakinan rendah").
-- **Keterbatasan**: PBV Band tidak tersedia untuk emiten yang melapor dalam mata uang selain USD (mis. sebagian ADR); data pre-market/after-hours tidak disertakan; hari libur bursa tidak dihitung khusus; hasil belum memperhitungkan kurs USD/IDR dan pajak.
+- **Keterbatasan**: data pre-market/after-hours tidak disertakan; hari libur bursa tidak dihitung khusus; hasil belum memperhitungkan kurs USD/IDR dan pajak.
 - **Jam bursa**: 09:30-16:00 waktu New York (±20:30-03:00 WIB saat musim panas, 21:30-04:00 WIB saat musim dingin). Data AS mulai di-scan saat pertama kali dibuka, jadi muat pertama butuh beberapa detik lebih lama.
 
 ## Analisis fundamental & waktu masuk
@@ -41,17 +41,8 @@ Keterbatasan: data fundamental Yahoo untuk IDX kadang tidak lengkap atau terting
 
 Parameter ada di `lib/analysis.js` (`CFG`). `MACD_SOURCE=line npm start` untuk memakai garis MACD (default histogram).
 
-## Tab tambahan
-Di bawah header ada menu tab. **Market Monitor** adalah dashboard utama (screener divergence + chart); di sebelah kanan menu ada IHSG dan jumlah saham naik/turun. Tab lainnya:
-- **Benjamin Graham**: daftar emiten dengan Graham Number (√(22,5 × EPS × BVPS)), margin of safety, nilai intrinsik dengan rumus pertumbuhan (EPS × (8,5 + 2g) × 4,4 / Y), PER, PBV, dan 8 kriteria defensif Graham. Filter MoS, jumlah kriteria, kategori harga, dan imbal hasil obligasi (Y). Kalkulator di samping bisa diisi manual atau dimuat dari emiten.
-- **PBV Band**: PBV historis satu emiten dengan rata-rata dan band ±1σ/±2σ, plus mode "Harga & band" (harga dibandingkan BVPS × PBV band). Menampilkan z-score, persentil, dan harga pada tiap band. BVPS dari ekuitas / jumlah saham tiap laporan (Yahoo menyediakan ±4 tahun), berlaku 45 hari setelah tanggal laporan; emiten pelapor USD dikonversi dengan kurs USDIDR.
-- **Averaging Down**: kalkulator rata-rata baru, harga impas termasuk biaya beli/jual (default 0,15% dan 0,25%), rencana beli bertahap (bisa diisi dari level support), dan solver "berapa lot agar rata-rata jadi X".
-- **Dividend Yield**: ranking yield, DPS, payout, rata-rata yield 5 tahun, ex-date, dan penilaian keamanan dividen; detail per emiten berisi dividen per tahun, CAGR, dan pembayaran terakhir (riwayat 10 tahun dari Yahoo).
-- **Money Flow**: proksi aliran dana dari harga & volume (CMF 20, OBV, MFI, rasio volume naik/turun) dengan status akumulasi/distribusi, termasuk yang "tersembunyi" (harga berlawanan dengan aliran dana). **Bukan data broker**: Yahoo Finance tidak menyediakan broker summary (net buy/sell per kode broker) ataupun foreign flow.
-- **Technical**: rating gabungan (Strong Buy … Strong Sell) dari 9 osilator dan 12 moving average untuk semua emiten, plus rincian per emiten (indikator, gauge, dan pivot point Classic/Fibonacci/Camarilla). Mengikuti timeframe di header.
-- **Glosarium**: 50+ istilah (valuasi, dividen, teknikal, aliran dana, pasar IDX, status di aplikasi ini).
-
-Sumber data semuanya Yahoo Finance (tertunda, kadang tidak lengkap untuk emiten IDX). Tab berbasis fundamental (Graham, Dividend) memuat data fundamental seluruh emiten di background; di Vercel pertama kali dibuka bisa perlu ±15 detik.
+## Strip pasar
+Di bawah header, sebelah kanan, ada indeks pasar (IHSG, atau S&P 500 / Nasdaq / Dow) dan jumlah saham naik/turun hari ini. Di layar lebar juga tampil saham dengan kenaikan dan penurunan terbesar.
 
 ## Mengatur ukuran panel
 Pemisah tipis di antara chart dan screener bisa diseret ke atas/bawah untuk memperbesar atau memperkecil screener (chart menyesuaikan). Klik dua kali untuk reset, atau fokuskan pemisah lalu pakai panah atas/bawah. Ukuran tersimpan di browser (di layar kecil/mobile pemisah disembunyikan).

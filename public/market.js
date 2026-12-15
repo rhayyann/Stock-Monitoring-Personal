@@ -15,20 +15,18 @@ const M = (() => {
   const n0 = nf(0), n2 = nf(2);
   const range = (id, label, min, max) => ({ id, label, min, max });
   const ID = {
-    id: 'id', sk: '', cur: 'Rp', unit: 'lot', lotSize: 100, defaultCode: 'BBCA', minTyped: 3, codeRe: /^[A-Z0-9]{2,6}$/,
+    id: 'id', sk: '', defaultCode: 'BBCA', minTyped: 3,
     priceFmt: (v) => (Math.abs(v) >= 200 ? n0.format(Math.round(v)) : n2.format(v)),
-    money: (v) => (v < 0 ? '-' : '') + 'Rp' + n0.format(Math.abs(Math.round(v))),
     cats: [range('all', 'Semua', 0, Infinity), range('c1', '< 500', 0, 500), range('c2', '500 – 1.000', 500, 1000), range('c3', '1.000 – 1.500', 1000, 1500), range('c4', '1.500 – 2.000', 1500, 2000), range('c5', '2.000 – 3.000', 2000, 3000), range('c6', '> 3.000', 3000, Infinity)],
     liq: [['0', 'Semua'], ['100000000', '≥ Rp100 jt'], ['500000000', '≥ Rp500 jt'], ['1000000000', '≥ Rp1 M'], ['5000000000', '≥ Rp5 M']],
-    liqDefault: '100000000', flowLiq: '500000000', grahamLiq: 1e8, grahamLiqText: 'Rp100 jt', divLiq: 5e7, grahamY: 7, grahamMos: '0', buyFee: '0.15', sellFee: '0.25',
+    liqDefault: '100000000',
   };
   const US = {
-    id: 'us', sk: '_us', cur: '$', unit: 'saham', lotSize: 1, defaultCode: 'AAPL', minTyped: 1, codeRe: /^[A-Z0-9]{1,6}([.-][A-Z]{1,2})?$/,
+    id: 'us', sk: '_us', defaultCode: 'AAPL', minTyped: 1,
     priceFmt: (v) => n2.format(v),
-    money: (v) => (v < 0 ? '-' : '') + '$' + n2.format(Math.abs(v)),
     cats: [range('all', 'Semua', 0, Infinity), range('c1', '< $20', 0, 20), range('c2', '$20 – 50', 20, 50), range('c3', '$50 – 100', 50, 100), range('c4', '$100 – 200', 100, 200), range('c5', '$200 – 500', 200, 500), range('c6', '> $500', 500, Infinity)],
     liq: [['0', 'Semua'], ['1000000', '≥ $1 jt'], ['10000000', '≥ $10 jt'], ['50000000', '≥ $50 jt'], ['250000000', '≥ $250 jt']],
-    liqDefault: '10000000', flowLiq: '50000000', grahamLiq: 5e6, grahamLiqText: '$5 jt', divLiq: 1e6, grahamY: 5, grahamMos: 'all', buyFee: '0', sellFee: '0',
+    liqDefault: '10000000',
   };
   const cfg = MARKET === 'us' ? US : ID;
   cfg.liqOptions = (suffix = '') => cfg.liq.map(([v, label]) => `<option value="${v}">${label}${v === '0' ? '' : suffix}</option>`).join('');

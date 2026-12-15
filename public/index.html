@@ -32,14 +32,7 @@
 </header>
 <nav class="mainnav" id="mainnav" aria-label="Menu utama">
   <div class="navtabs" id="navTabs">
-    <button data-v="market" class="on">Market Monitor</button>
-    <button data-v="graham">Benjamin Graham</button>
-    <button data-v="pbv">PBV Band</button>
-    <button data-v="avg">Averaging Down</button>
-    <button data-v="div">Dividend Yield</button>
-    <button data-v="flow" title="Aliran dana dari harga &amp; volume (bukan data broker)">Money Flow</button>
-    <button data-v="tech">Technical</button>
-    <button data-v="gloss">Glosarium</button>
+    <button class="on">Market Monitor</button>
   </div>
   <div class="mkt-strip" id="mktStrip"></div>
 </nav>
@@ -125,15 +118,12 @@
     </div>
   </aside>
 </main>
-<main class="page" id="page" hidden></main>
 
 <script src="market.js"></script>
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <script src="indicators.js"></script>
 <script src="draw.js"></script>
 <script src="app.js"></script>
-<script src="views-core.js"></script>
-<script src="views-val.js"></script>
-<script src="views-flow.js"></script>
+<script src="strip.js"></script>
 </body>
 </html>
