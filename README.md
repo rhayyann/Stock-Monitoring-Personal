@@ -44,6 +44,12 @@ Parameter ada di `lib/analysis.js` (`CFG`). `MACD_SOURCE=line npm start` untuk m
 ## Strip pasar
 Di bawah header, sebelah kanan, ada indeks pasar (IHSG, atau S&P 500 / Nasdaq / Dow) dan jumlah saham naik/turun hari ini. Di layar lebar juga tampil saham dengan kenaikan dan penurunan terbesar.
 
+## Hitung profit
+Tab **Hitung Profit** di panel kanan mensimulasikan beli lalu jual emiten yang sedang dipilih: isi nilai investasi, lalu pilih harga beli dan jual dari tanggal candle harian (1 tahun terakhir, bisa juga lewat **Pilih di grafik**) atau ketik harganya sendiri. Hasilnya jumlah lot/saham, modal terpakai, sisa dana, dan untung/rugi setelah biaya (default IDX: beli 0,15%, jual 0,25%; AS: 0%). Dividen dan kurs tidak dihitung.
+
+## Layar penuh dan tutup grafik
+Dua tombol di kanan atas grafik: layar penuh (keluar dengan `Esc`) dan tutup, yang menyembunyikan grafik supaya screener memakai seluruh ruang. Buka lagi lewat **Tampilkan grafik**.
+
 ## Mengatur ukuran panel
 Pemisah tipis di antara chart dan screener bisa diseret ke atas/bawah untuk memperbesar atau memperkecil screener (chart menyesuaikan). Klik dua kali untuk reset, atau fokuskan pemisah lalu pakai panah atas/bawah. Ukuran tersimpan di browser (di layar kecil/mobile pemisah disembunyikan).
 

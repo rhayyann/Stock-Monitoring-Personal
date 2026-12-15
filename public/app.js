@@ -105,8 +105,12 @@ function layoutPanes() {
     for (let i = 1; i < panes.length; i++) panes[i].setHeight(per);
     panes[0].setHeight(H - per * nOsc);
   }
+  placeLegends();
+  requestAnimationFrame(placeLegends);
+}
+function placeLegends() {
   let top = 4;
-  panes.forEach((p, i) => { const el = legendEls[i]; if (el) el.style.top = top + 'px'; top += p.getHeight() + 1; });
+  chart.panes().forEach((p, i) => { const el = legendEls[i]; if (el) el.style.top = top + 'px'; top += p.getHeight() + 1; });
 }
 new ResizeObserver(layoutPanes).observe(chartEl);
 
@@ -663,7 +667,8 @@ function renderSignals() {
 function setTab(t) {
   state.rtab = t; save();
   document.querySelectorAll('#rTabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t));
-  $('#paneAn').hidden = t !== 'an'; $('#paneSig').hidden = t !== 'sig';
+  $('#paneAn').hidden = t !== 'an'; $('#paneSig').hidden = t !== 'sig'; $('#paneCalc').hidden = t !== 'calc';
+  Calc.sync();
 }
 $('#rTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTab(b.dataset.t); });
 $('#paneAn').addEventListener('click', (e) => { if (e.target.closest('#aiBtn')) loadAi(false); else if (e.target.closest('#aiRefresh')) loadAi(true); });
@@ -726,6 +731,7 @@ function selectStock(code, scroll) {
   if (scroll) $(`#tbody tr[data-code="${code}"]`)?.scrollIntoView({ block: 'nearest' });
   renderHead();
   loadStock(false); loadAnalysis(false);
+  Calc.sync();
 }
 function step(dir) {
   const v = state.view;
@@ -837,7 +843,7 @@ function syncControls() {
   applyRatio();
 })();
 
-setInterval(() => { if (state.data?.marketOpen && !document.hidden) { loadStock(true); loadAnalysis(true); } }, 60000);
+setInterval(() => { if (state.data?.marketOpen && !document.hidden) { loadStock(true); loadAnalysis(true); Calc.sync(); } }, 60000);
 
 syncControls(); syncType(); drawings.setSymbol(state.code); renderRangeBar(); renderScreener(); setTab(state.rtab); renderAnalysis(); renderHead();
 loadStock(false); loadAnalysis(false); pollScreener();

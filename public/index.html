@@ -39,6 +39,7 @@
 
 <main class="grid" id="viewMarket">
   <section class="left">
+    <button class="open-chart" id="openChartBtn" hidden>▸ Tampilkan grafik</button>
     <div class="card chartcard">
       <div class="chart-head">
         <div class="ch-id">
@@ -52,6 +53,8 @@
           <button class="pill" id="indBtn"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M3 17l5-6 4 4 8-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Indikator</button>
           <button class="pill on" id="tgDiv"><i class="dot dv"></i>Divergence</button>
           <button class="pill on" id="tgSR"><i class="dot sr"></i>Support / Resistance</button>
+          <button class="pill pill-ic" id="fsBtn" title="Layar penuh" aria-label="Layar penuh"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="pill pill-ic" id="closeChartBtn" title="Tutup grafik" aria-label="Tutup grafik"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         </div>
       </div>
       <div class="ind-panel" id="indPanel" hidden></div>
@@ -111,10 +114,11 @@
   </section>
 
   <aside class="right card">
-    <div class="rtabs" id="rTabs"><button data-t="an" class="on">Analisis</button><button data-t="sig">Sinyal</button></div>
+    <div class="rtabs" id="rTabs"><button data-t="an" class="on">Analisis</button><button data-t="sig">Sinyal</button><button data-t="calc">Hitung Profit</button></div>
     <div class="rbody">
       <div id="paneAn"></div>
       <div id="paneSig" hidden></div>
+      <div id="paneCalc" hidden></div>
     </div>
   </aside>
 </main>
@@ -123,7 +127,9 @@
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <script src="indicators.js"></script>
 <script src="draw.js"></script>
+<script src="calc.js"></script>
 <script src="app.js"></script>
+<script src="chartview.js"></script>
 <script src="strip.js"></script>
 </body>
 </html>
